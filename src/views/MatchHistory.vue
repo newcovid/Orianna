@@ -22,7 +22,6 @@
         <!-- 游戏分路筛选 -->
         <div class="mb-4">
           <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">分路位置</label>
-          <!-- 采用 3 列 2 行网格，完美容纳中文名称 -->
           <div class="grid grid-cols-3 gap-1 bg-gray-50 dark:bg-[#111111] p-1.5 rounded-xl border border-gray-200 dark:border-gray-700">
             <button 
               v-for="role in roles" 
@@ -62,7 +61,7 @@
                 所有英雄
               </div>
               <div v-for="champ in filteredChamps" :key="champ.id" @click="selectChamp(champ.id)" class="px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg text-sm cursor-pointer text-gray-700 dark:text-gray-300 flex items-center gap-2">
-                <img :src="getChampionIcon(champ.id)" class="w-6 h-6 rounded-full" />
+                <img :src="gameDataService.getChampionIcon(champ.id)" class="w-6 h-6 rounded-full" />
                 {{ champ.name }}
               </div>
               <div v-if="filteredChamps.length === 0" class="px-3 py-4 text-center text-xs text-gray-400">没有匹配的英雄</div>
@@ -126,16 +125,11 @@
 
       <!-- 静止承载层 -->
       <div class="flex-1 relative overflow-hidden flex flex-col">
-        
-        <!-- 真正的列表内容滚动区 -->
         <div class="flex-1 overflow-y-auto p-3 ui-scrollbar">
-          
-          <!-- 局部加载遮罩 -->
           <div v-if="isPageLoading && !isCloudSyncing" class="absolute inset-0 bg-white/60 dark:bg-black/40 backdrop-blur-[1px] z-10 flex items-center justify-center">
             <Loader2 class="w-8 h-8 text-emerald-500 animate-spin" />
           </div>
 
-          <!-- 空状态 -->
           <div v-if="matches.length === 0 && !isPageLoading" class="h-full flex flex-col items-center justify-center text-gray-400">
             <ScrollText class="w-16 h-16 mb-4 opacity-20" />
             <p class="text-sm font-bold text-gray-600 dark:text-gray-300">目前没有符合条件的战绩</p>
@@ -146,7 +140,7 @@
           <div class="flex flex-col gap-2">
             <div 
               v-for="(match, index) in matches" 
-              :key="match.game_id"
+              :key="`${match.platform_id}_${match.game_id}`"
               class="group flex flex-col rounded-xl border transition-all duration-200 overflow-hidden"
               :class="[
                 match.win 
@@ -154,7 +148,7 @@
                   : 'bg-[#fff1f2] dark:bg-red-900/10 border-red-100 dark:border-red-900/30 hover:border-red-300 dark:hover:border-red-700/50'
               ]"
             >
-              <div class="relative flex items-center py-2 px-3 md:px-4 gap-3 md:gap-4 cursor-pointer" @click="toggleExpand(index)">
+              <div class="relative flex items-center py-2 px-3 md:px-4 gap-3 md:gap-4 cursor-pointer" @click="toggleExpand(index, match)">
                 <div class="absolute left-0 top-0 bottom-0 w-1.25" :class="match.win ? 'bg-emerald-500' : 'bg-[#e84057]'"></div>
 
                 <div class="flex flex-col w-20 pl-1 shrink-0">
@@ -169,23 +163,23 @@
 
                 <div class="flex items-center gap-1.5 shrink-0">
                   <div class="relative">
-                    <img :src="getChampionIcon(match.champion_id)" class="w-10.5 h-10.5 rounded-full object-cover ring-[1.5px]" :class="match.win ? 'ring-emerald-400 dark:ring-emerald-600' : 'ring-red-300 dark:ring-red-700'" />
+                    <img :src="gameDataService.getChampionIcon(match.champion_id)" class="w-10.5 h-10.5 rounded-full object-cover ring-[1.5px]" :class="match.win ? 'ring-emerald-400 dark:ring-emerald-600' : 'ring-red-300 dark:ring-red-700'" />
                     <span class="absolute -bottom-1 -right-1 bg-gray-900 text-white text-[9px] font-bold px-1 py-px rounded border border-white dark:border-gray-900 leading-none">
                       {{ match.champ_level }}
                     </span>
                   </div>
                   
                   <div v-if="match.spell1_id" class="flex flex-col gap-0.5 ml-1">
-                    <img :src="getSpellIcon(match.spell1_id)" class="w-5 h-5 rounded-sm bg-black/5 dark:bg-white/5" />
-                    <img :src="getSpellIcon(match.spell2_id)" class="w-5 h-5 rounded-sm bg-black/5 dark:bg-white/5" />
+                    <img :src="gameDataService.getSpellIcon(match.spell1_id)" class="w-5 h-5 rounded-sm bg-black/5 dark:bg-white/5" />
+                    <img :src="gameDataService.getSpellIcon(match.spell2_id)" class="w-5 h-5 rounded-sm bg-black/5 dark:bg-white/5" />
                   </div>
 
                   <div v-if="match.perk0" class="flex flex-col gap-0.5">
                     <div class="w-5 h-5 rounded-full bg-black/5 dark:bg-white/5 flex items-center justify-center">
-                      <img :src="getPerkIcon(match.perk0)" class="w-3.5 h-3.5 object-contain" />
+                      <img :src="gameDataService.getPerkIcon(match.perk0)" class="w-3.5 h-3.5 object-contain" />
                     </div>
                     <div class="w-5 h-5 rounded-full bg-black/5 dark:bg-white/5 flex items-center justify-center">
-                      <img :src="getPerkStyleIcon(match.perk_sub_style)" class="w-3 h-3 object-contain grayscale opacity-70" />
+                      <img :src="gameDataService.getPerkIcon(match.perk_sub_style)" class="w-3 h-3 object-contain grayscale opacity-70" />
                     </div>
                   </div>
                 </div>
@@ -199,14 +193,14 @@
                     <span>{{ match.assists }}</span>
                   </div>
                   <div class="text-[11px] font-bold" :class="match.kda >= 4 ? 'text-emerald-500' : match.kda >= 3 ? 'text-teal-500' : 'text-gray-500'">
-                    {{ match.kda.toFixed(2) }} KDA
+                    {{ Number(match.kda || 0).toFixed(2) }} KDA
                   </div>
                 </div>
 
                 <div class="hidden md:flex flex-col w-24 text-[11px] text-gray-500 dark:text-gray-400 gap-1 border-l border-gray-200 dark:border-gray-700/50 pl-3 shrink-0">
                   <div class="flex justify-between items-center">
                     <span>参团率</span>
-                    <span class="font-bold text-[#e84057]">{{ Math.round(match.kill_participation_rate * 100) }}%</span>
+                    <span class="font-bold text-[#e84057]">{{ Math.round((match.kill_participation_rate || 0) * 100) }}%</span>
                   </div>
                   <div class="flex justify-between items-center">
                     <span>视野分</span>
@@ -215,7 +209,7 @@
                   <div class="flex justify-between items-center">
                     <span>总补刀</span>
                     <span class="font-bold text-gray-700 dark:text-gray-200">
-                      {{ match.total_minions_killed + match.neutral_minions_killed }}
+                      {{ (match.total_minions_killed || 0) + (match.neutral_minions_killed || 0) }}
                     </span>
                   </div>
                 </div>
@@ -224,11 +218,11 @@
                   <div class="flex gap-1 items-center">
                     <div class="grid grid-cols-3 md:grid-cols-6 gap-0.5">
                       <div v-for="i in 6" :key="i" class="w-6 h-6 md:w-6.5 md:h-6.5 rounded-md bg-black/5 dark:bg-white/5 overflow-hidden shrink-0">
-                        <img v-if="match[`item${i-1}`]" :src="getItemIcon(match[`item${i-1}`])" class="w-full h-full object-cover scale-110" />
+                        <img v-if="match[`item${i-1}`]" :src="gameDataService.getItemIcon(match[`item${i-1}`])" class="w-full h-full object-cover scale-110" />
                       </div>
                     </div>
                     <div class="w-6 h-6 md:w-6.5 md:h-6.5 rounded-full bg-black/5 dark:bg-white/5 overflow-hidden shrink-0 ml-1">
-                       <img v-if="match.item6" :src="getItemIcon(match.item6)" class="w-full h-full object-cover scale-110" />
+                      <img v-if="match.item6" :src="gameDataService.getItemIcon(match.item6)" class="w-full h-full object-cover scale-110" />
                     </div>
                   </div>
                 </div>
@@ -239,8 +233,88 @@
               </div>
 
               <transition name="match-expand">
-                <div v-if="expandedIndex === index" class="border-t border-gray-200/50 dark:border-gray-700/50 bg-white/50 dark:bg-black/20 p-4 backdrop-blur-sm">
-                  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
+                <div v-if="expandedIndex === index" class="border-t border-gray-200/50 dark:border-gray-700/50 bg-white/60 dark:bg-black/25 p-4 backdrop-blur-sm flex flex-col gap-4">
+                  <!-- 顶部切换 Tab：全员 10 人面板 / 个人深度指标 + 时间线拉取 -->
+                  <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gray-200/70 dark:border-gray-800 pb-2.5">
+                    <div class="flex items-center gap-2">
+                      <button
+                        @click="detailTab = 'scoreboard'"
+                        class="px-3 py-1 rounded-lg text-xs font-bold transition-colors"
+                        :class="detailTab === 'scoreboard' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'"
+                      >
+                        全员对局面板 ({{ expandedDetail?.participants.length || 1 }}人)
+                      </button>
+                      <button
+                        @click="detailTab = 'metrics'"
+                        class="px-3 py-1 rounded-lg text-xs font-bold transition-colors"
+                        :class="detailTab === 'metrics' ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'"
+                      >
+                        个人全部指标
+                      </button>
+                    </div>
+
+                    <div class="flex items-center gap-2 text-[11px]">
+                      <span v-if="expandedDetail?.match_info.game_version" class="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 font-mono">
+                        v{{ expandedDetail.match_info.game_version }}
+                      </span>
+                      <span v-if="expandedDetail?.timeline" class="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 font-bold">
+                        已存时间线 ({{ expandedDetail.timeline.frames.length }}帧 / {{ expandedDetail.timeline.key_events.length }}关键事件)
+                      </span>
+                      <button
+                        v-else-if="userStore.isLcuConnected && match.platform_id !== 'LEGACY'"
+                        @click="handleFetchTimeline(match)"
+                        :disabled="isTimelineLoading"
+                        class="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 font-bold disabled:opacity-50"
+                      >
+                        {{ isTimelineLoading ? '拉取中...' : '拉取时间线' }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Tab 1: 全员 10 人面板 -->
+                  <div v-if="detailTab === 'scoreboard' && expandedDetail" class="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                    <div
+                      v-for="teamGroup in groupedParticipants"
+                      :key="teamGroup.teamId"
+                      class="rounded-xl border border-gray-200/70 dark:border-gray-800 overflow-hidden bg-white/70 dark:bg-[#141414]/60"
+                    >
+                      <div
+                        class="px-3 py-1.5 text-xs font-bold flex items-center justify-between"
+                        :class="teamGroup.win ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-red-700 dark:text-red-300'"
+                      >
+                        <span>{{ teamGroup.teamId === 100 ? '蓝色方' : teamGroup.teamId === 200 ? '红色方' : `队伍 ${teamGroup.teamId}` }} · {{ teamGroup.win ? '胜利' : '失败' }}</span>
+                        <span class="font-mono text-[10px] opacity-80">总伤害 {{ formatCompact(teamGroup.totalDamage) }}</span>
+                      </div>
+                      <div class="divide-y divide-gray-100 dark:divide-gray-800/70">
+                        <div
+                          v-for="p in teamGroup.players"
+                          :key="p.puuid"
+                          class="px-3 py-1.5 flex items-center gap-2 text-xs"
+                          :class="p.puuid === userStore.currentViewPlayer?.puuid ? 'bg-indigo-50/70 dark:bg-indigo-500/10 font-bold' : ''"
+                        >
+                          <img :src="gameDataService.getChampionIcon(p.champion_id)" class="w-6 h-6 rounded-full shrink-0" />
+                          <div class="min-w-0 flex-1">
+                            <div class="truncate text-gray-800 dark:text-gray-200">
+                              {{ p.riot_id_game_name || p.summoner_name || '未知玩家' }}
+                              <span v-if="p.riot_id_tagline" class="text-[10px] text-gray-400">#{{ p.riot_id_tagline }}</span>
+                            </div>
+                          </div>
+                          <div class="font-mono text-[11px] w-16 text-center shrink-0">
+                            {{ p.kills }}/<span class="text-red-500">{{ p.deaths }}</span>/{{ p.assists }}
+                          </div>
+                          <div class="font-mono text-[11px] text-gray-500 w-14 text-right shrink-0">
+                            {{ formatCompact(p.total_damage_dealt_to_champions || 0) }}
+                          </div>
+                          <div class="font-mono text-[11px] text-amber-600 dark:text-amber-400 w-12 text-right shrink-0">
+                            {{ formatCompact(p.gold_earned || 0) }}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Tab 2: 个人全部 215 项指标 -->
+                  <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
                     <div v-for="(metrics, categoryName) in getCategorizedMetrics(match)" :key="categoryName" class="flex flex-col gap-1.5">
                       <h4 class="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-200 dark:border-gray-800 pb-0.5 mb-0.5">
                         {{ categoryName }}
@@ -261,61 +335,47 @@
           <div v-if="serverExhausted && matches.length > 0 && currentPage === totalPages" class="py-6 text-center text-xs text-gray-400">
             — 服务器中已无更多符合当前条件的记录 —
           </div>
-
         </div>
 
-        <!-- 浮动指示器：映射到全局引擎的状态 -->
         <div v-if="isCloudSyncing" class="absolute bottom-6 left-1/2 -translate-x-1/2 bg-gray-900/80 dark:bg-white/90 text-white dark:text-gray-900 text-xs font-bold px-4 py-2 rounded-full shadow-lg backdrop-blur flex items-center gap-2 z-20 transition-all pointer-events-none">
           <Loader2 class="w-3.5 h-3.5 animate-spin" />
           引擎正在向云端搜索更早的战绩...
         </div>
-
       </div>
     </main>
   </div>
 </template>
 
-<script lang="ts">
-// 模块级缓存 — 生命周期与 JS 模块相同，页面内导航不会重置
-let _ddragonCache: {
-  version: string;
-  champions: { id: number; name: string }[];
-  spellMap: Record<string, string>;
-  perkMap: Record<string, string>;
-} | null = null;
-</script>
-
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { Filter, Search, ChevronDown, ChevronLeft, ChevronRight, ScrollText, Loader2 } from 'lucide-vue-next';
-import { dbService } from '../core/db/schema';
+import { dataProvider, type MatchFullDetail } from '../core/providers';
+import { gameDataService } from '../core/services/game-data';
+import { syncService } from '../core/services/sync';
 import { useUserStore } from '../store/user';
 import { QUEUE_TYPES, getQueueName } from '../constants/game-dict';
 import { METRICS_MAP } from '../constants/metrics';
 
 const userStore = useUserStore();
 
-// --- 明确类型的响应式状态 ---
-const isPageLoading = ref<boolean>(false);
+const isPageLoading = ref(false);
 const isCloudSyncing = computed(() => userStore.isSyncing);
-const serverExhausted = ref<boolean>(false);
+const serverExhausted = ref(false);
 const expandedIndex = ref<number | null>(null);
+const expandedDetail = ref<MatchFullDetail | null>(null);
+const detailTab = ref<'scoreboard' | 'metrics'>('scoreboard');
+const isTimelineLoading = ref(false);
 
-const currentPage = ref<number>(1);
-const pageSize = ref<number>(20);
-const totalLocalMatches = ref<number>(0);
+const currentPage = ref(1);
+const pageSize = ref(20);
+const totalLocalMatches = ref(0);
+const totalPages = computed(() => Math.ceil(totalLocalMatches.value / pageSize.value) || 1);
 
-const totalPages = computed<number>(() => Math.ceil(totalLocalMatches.value / pageSize.value) || 1);
-
-const showChampSelect = ref<boolean>(false);
-const champSearchQuery = ref<string>('');
+const showChampSelect = ref(false);
+const champSearchQuery = ref('');
 const matches = ref<any[]>([]);
-const championList = ref<any[]>([]);
-const ddragonVersion = ref<string>('14.13.1');
-const spellMap = ref<Record<string, string>>({});
-const perkMap = ref<Record<string, string>>({});
+const championList = ref<{ id: number; name: string }[]>([]);
 
-// --- 筛选器 ---
 const filters = ref({ queueId: 0, position: '', championId: 0 });
 const roles = [
   { id: '', name: '全部' },
@@ -323,17 +383,32 @@ const roles = [
   { id: 'JUNGLE', name: '打野' },
   { id: 'MIDDLE', name: '中单' },
   { id: 'BOTTOM', name: '下路' },
-  { id: 'UTILITY', name: '辅助' }
+  { id: 'UTILITY', name: '辅助' },
 ];
 
 const filteredChamps = computed(() => {
   if (!champSearchQuery.value) return championList.value;
-  return championList.value.filter(c => c.name.includes(champSearchQuery.value));
+  return championList.value.filter((c) => c.name.includes(champSearchQuery.value));
+});
+
+const groupedParticipants = computed(() => {
+  if (!expandedDetail.value) return [];
+  const byTeam = new Map<number, { teamId: number; win: boolean; totalDamage: number; players: any[] }>();
+  for (const p of expandedDetail.value.participants) {
+    const tid = p.team_id || (p.win ? 100 : 200);
+    if (!byTeam.has(tid)) {
+      byTeam.set(tid, { teamId: tid, win: Boolean(p.win), totalDamage: 0, players: [] });
+    }
+    const group = byTeam.get(tid)!;
+    group.players.push(p);
+    group.totalDamage += Number(p.total_damage_dealt_to_champions || 0);
+  }
+  return Array.from(byTeam.values()).sort((a, b) => a.teamId - b.teamId);
 });
 
 const getSelectedChampName = () => {
   if (filters.value.championId === 0) return '所有英雄';
-  const champ = championList.value.find(c => c.id === filters.value.championId);
+  const champ = championList.value.find((c) => c.id === filters.value.championId);
   return champ ? champ.name : '未知';
 };
 
@@ -345,37 +420,40 @@ const selectChamp = (id: number) => {
 };
 
 onMounted(async () => {
-  await initDDragonData();
-  // 【修复点 1】：改用 userStore.currentViewPlayer
+  await Promise.all([dataProvider.ready, gameDataService.init()]);
+  championList.value = gameDataService.getChampionList().map((c) => ({ id: c.id, name: c.name }));
   if (userStore.currentViewPlayer) {
-    await updateLocalCount();
-    await fetchLocalDataOnly();
+    await fetchLocalPage();
   }
 });
 
-// 【修复点 2】：监听玩家切换以触发战绩刷新
-watch(() => userStore.currentViewPlayer?.puuid, async (newVal) => {
-  if (newVal) {
-    serverExhausted.value = false;
-    resetFilters(); // 里面会调用 fetchLocalDataOnly
-  } else {
-    matches.value = [];
-    totalLocalMatches.value = 0;
+watch(
+  () => userStore.currentViewPlayer?.puuid,
+  async (newVal) => {
+    if (newVal) {
+      serverExhausted.value = false;
+      await resetFilters();
+    } else {
+      matches.value = [];
+      totalLocalMatches.value = 0;
+    }
   }
-});
+);
 
-watch(() => userStore.isSyncing, async (syncing, oldSyncing) => {
-   if (oldSyncing === true && syncing === false) {
-       await updateLocalCount();
-       await fetchLocalDataOnly();
-   }
-});
+watch(
+  () => userStore.dataVersion,
+  async () => {
+    if (userStore.currentViewPlayer && dataProvider.isReady) {
+      await fetchLocalPage();
+    }
+  }
+);
 
 const handleFilterChange = async () => {
   currentPage.value = 1;
   expandedIndex.value = null;
-  await updateLocalCount();
-  await fetchLocalDataOnly();
+  expandedDetail.value = null;
+  await fetchLocalPage();
 };
 
 const resetFilters = async () => {
@@ -387,7 +465,8 @@ const handlePrevPage = async () => {
   if (currentPage.value > 1 && !isPageLoading.value) {
     currentPage.value--;
     expandedIndex.value = null;
-    await fetchLocalDataOnly();
+    expandedDetail.value = null;
+    await fetchLocalPage();
   }
 };
 
@@ -397,113 +476,76 @@ const handleNextPage = async () => {
 
   currentPage.value++;
   expandedIndex.value = null;
-  
+  expandedDetail.value = null;
+
   const requiredMatches = currentPage.value * pageSize.value;
-  
+
   if (totalLocalMatches.value < requiredMatches && !serverExhausted.value) {
     isPageLoading.value = true;
     const isExhausted = await userStore.fetchDeepGames(requiredMatches);
-    if (isExhausted) {
-        serverExhausted.value = true;
-    }
-    await updateLocalCount();
+    if (isExhausted) serverExhausted.value = true;
     isPageLoading.value = false;
   }
 
+  await fetchLocalPage();
   if (currentPage.value > totalPages.value && totalPages.value > 0) {
-      currentPage.value = totalPages.value;
+    currentPage.value = totalPages.value;
+    await fetchLocalPage();
   }
-  await fetchLocalDataOnly(); 
 };
 
-// 【修复点 3】：查询时以 userStore.currentViewPlayer 的 puuid 为准
-const updateLocalCount = async () => {
-  if (!userStore.currentViewPlayer || !dbService.isReady) return;
-  
-  let query = `SELECT COUNT(*) as cnt FROM match_games WHERE puuid = $1`;
-  let params: any[] = [userStore.currentViewPlayer.puuid];
-  let paramIndex = 2;
-
-  if (filters.value.queueId !== 0) { query += ` AND queue_id = $${paramIndex++}`; params.push(filters.value.queueId); }
-  if (filters.value.position !== '') { query += ` AND position = $${paramIndex++}`; params.push(filters.value.position); }
-  if (filters.value.championId !== 0) { query += ` AND champion_id = $${paramIndex++}`; params.push(filters.value.championId); }
-
-  const res = await dbService.instance.select<any[]>(query, params);
-  totalLocalMatches.value = res.length > 0 ? (Number(res[0].cnt) || 0) : 0; 
-};
-
-const fetchLocalDataOnly = async () => {
-  if (!userStore.currentViewPlayer || !dbService.isReady) return;
+const fetchLocalPage = async () => {
+  if (!userStore.currentViewPlayer || !dataProvider.isReady) return;
   isPageLoading.value = true;
-
   try {
-    let query = `SELECT * FROM match_games WHERE puuid = $1`;
-    let params: any[] = [userStore.currentViewPlayer.puuid];
-    let paramIndex = 2;
-
-    if (filters.value.queueId !== 0) { query += ` AND queue_id = $${paramIndex++}`; params.push(filters.value.queueId); }
-    if (filters.value.position !== '') { query += ` AND position = $${paramIndex++}`; params.push(filters.value.position); }
-    if (filters.value.championId !== 0) { query += ` AND champion_id = $${paramIndex++}`; params.push(filters.value.championId); }
-
-    const validPage = Math.max(1, currentPage.value);
-    const offset = (validPage - 1) * pageSize.value;
-    
-    query += ` ORDER BY game_creation DESC LIMIT $${paramIndex++} OFFSET $${paramIndex++}`;
-    params.push(pageSize.value, offset);
-
-    matches.value = await dbService.instance.select<any[]>(query, params);
+    const res = await dataProvider.queryMatches({
+      puuid: userStore.currentViewPlayer.puuid,
+      queueId: filters.value.queueId || undefined,
+      position: filters.value.position || undefined,
+      championId: filters.value.championId || undefined,
+      page: currentPage.value,
+      pageSize: pageSize.value,
+    });
+    totalLocalMatches.value = res.total;
+    matches.value = res.items;
   } finally {
     isPageLoading.value = false;
   }
 };
 
-const initDDragonData = async () => {
-  if (_ddragonCache) {
-    ddragonVersion.value = _ddragonCache.version;
-    championList.value = _ddragonCache.champions;
-    spellMap.value = _ddragonCache.spellMap;
-    perkMap.value = _ddragonCache.perkMap;
+const toggleExpand = async (index: number, match: any) => {
+  if (expandedIndex.value === index) {
+    expandedIndex.value = null;
+    expandedDetail.value = null;
     return;
   }
+  expandedIndex.value = index;
+  detailTab.value = 'scoreboard';
+  expandedDetail.value = await dataProvider.getMatchDetail(match.platform_id, match.game_id);
+};
 
+const handleFetchTimeline = async (match: any) => {
+  if (isTimelineLoading.value) return;
+  isTimelineLoading.value = true;
   try {
-    const versions: string[] = await (await fetch('https://ddragon.leagueoflegends.com/api/versions.json')).json();
-    const version = versions[0];
-    ddragonVersion.value = version;
-
-    const [champData, spellsData, perksData] = await Promise.all([
-      fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/champion.json`).then(r => r.json()),
-      fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/summoner.json`).then(r => r.json()),
-      fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/runesReforged.json`).then(r => r.json()),
-    ]);
-
-    const champions = Object.values(champData.data)
-      .map((c: any) => ({ id: parseInt(c.key), name: c.name }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-
-    const spells: Record<string, string> = {};
-    for (const key in spellsData.data) spells[spellsData.data[key].key] = spellsData.data[key].image.full;
-
-    const perks: Record<string, string> = {};
-    perksData.forEach((tree: any) => {
-      perks[tree.id] = tree.icon;
-      tree.slots.forEach((slot: any) => slot.runes.forEach((rune: any) => perks[rune.id] = rune.icon));
-    });
-
-    championList.value = champions;
-    spellMap.value = spells;
-    perkMap.value = perks;
-
-    _ddragonCache = { version, champions, spellMap: spells, perkMap: perks };
-  } catch (e) {
-    console.error('[Orianna] DDragon 数据加载失败:', e);
+    const ok = await syncService.syncMatchTimeline(match.platform_id, match.game_id);
+    if (ok) {
+      expandedDetail.value = await dataProvider.getMatchDetail(match.platform_id, match.game_id);
+    }
+  } finally {
+    isTimelineLoading.value = false;
   }
 };
 
-const toggleExpand = (index: number) => expandedIndex.value = expandedIndex.value === index ? null : index;
-
 const getCategorizedMetrics = (match: any) => {
-  const categories: Record<string, {label: string, val: any}[]> = { '伤害与治疗': [], '战斗表现': [], '视野控制': [], '地图资源': [], '经济发育': [], '其他统计': [] };
+  const categories: Record<string, { label: string; val: any }[]> = {
+    伤害与治疗: [],
+    战斗表现: [],
+    视野控制: [],
+    地图资源: [],
+    经济发育: [],
+    其他统计: [],
+  };
   for (const [key, val] of Object.entries(match)) {
     if (!METRICS_MAP[key] || val === 0 || val === null || typeof val === 'boolean' || val === '') continue;
     const label = METRICS_MAP[key];
@@ -517,13 +559,9 @@ const getCategorizedMetrics = (match: any) => {
   return Object.fromEntries(Object.entries(categories).filter(([_, arr]) => arr.length > 0));
 };
 
-const formatValue = (val: any) => (typeof val === 'number' && val % 1 !== 0) ? val.toFixed(2) : val;
+const formatValue = (val: any) => (typeof val === 'number' && val % 1 !== 0 ? val.toFixed(2) : val);
+const formatCompact = (val: number) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : String(Math.round(val)));
 
-const getChampionIcon = (championId: number | string) => `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/${championId}.png`;
-const getItemIcon = (itemId: number | string) => `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion.value}/img/item/${itemId}.png`;
-const getSpellIcon = (spellId: number | string) => spellMap.value[spellId as string] ? `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion.value}/img/spell/${spellMap.value[spellId as string]}` : '';
-const getPerkIcon = (perkId: number | string) => perkMap.value[perkId as string] ? `https://ddragon.leagueoflegends.com/cdn/img/${perkMap.value[perkId as string]}` : '';
-const getPerkStyleIcon = (styleId: number | string) => getPerkIcon(styleId);
 const formatTimeAgo = (timestamp: number) => {
   const diffMins = Math.floor((Date.now() - timestamp) / 60000);
   if (diffMins < 60) return `${diffMins}分钟前`;

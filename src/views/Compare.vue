@@ -188,11 +188,11 @@ import Sortable from 'sortablejs';
 import { Filter, RefreshCw, Users, Layers, Loader2, ChevronDown } from 'lucide-vue-next';
 import { useUserStore } from '../store/user';
 import { usePluginStore } from '../store/plugins';
-import { dbService } from '../core/db/schema';
+import { dataProvider } from '../core/providers';
+import { gameDataService } from '../core/services/game-data';
 import DynamicPlugin from '../components/ui/DynamicPlugin.vue';
 import type { PlayerContext, GlobalFilters } from '../core/plugins/types';
 import { QUEUE_TYPES, POSITION_TYPES } from '../constants/game-dict';
-import rawChampionData from '../assets/champion.json';
 
 const userStore = useUserStore();
 const pluginStore = usePluginStore();
@@ -274,20 +274,7 @@ const getChampionText = () => {
     return `已选 ${len} 项`;
 };
 
-const championList = computed(() => {
-  let list: { id: number; name: string }[] = [];
-  const data = (rawChampionData as any).data || rawChampionData;
-  for (const key in data) {
-      const champ = data[key];
-      if (champ) {
-          list.push({
-              id: Number(champ.key || champ.id || key),
-              name: champ.name || champ.title || '未知英雄'
-          });
-      }
-  }
-  return list.filter(c => c.id > 0).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
-});
+const championList = ref<{ id: number; name: string }[]>([]);
 
 // 结合搜索的英雄下拉列表
 const filteredChampions = computed(() => {
@@ -373,7 +360,8 @@ const syncComparePool = async () => {
 onMounted(async () => {
   document.addEventListener('click', closeDropdownListener);
 
-  await dbService.ready;
+  await Promise.all([dataProvider.ready, gameDataService.init()]);
+  championList.value = gameDataService.getChampionList().map(c => ({ id: c.id, name: c.name }));
   isDbReady.value = true;
 
   if (gridRef.value) initSortable();

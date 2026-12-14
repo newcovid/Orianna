@@ -106,7 +106,7 @@
 | 字段名          | 类型     | 必填 | 描述                                                                                                                                                                                                             |
 | :-------------- | :------- | :--- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `type`          | String   | 是   | 图表基础类型。可选值：`"line"` (折线图), `"bar"` (柱状图), `"radar"` (雷达图), `"scatter"` (散点图), `"pie"` (饼图), `"stat-card"` (数值看板), `"list"` (列表)。                                                 |
-| `compareMode`   | String   | 是   | 决定图表在收到多个玩家时如何渲染`"aggregate"` (叠加模式,适用图表类型：line (折线图), radar (雷达图), scatter (散点图)。), `"aggregate"` (聚合模式,适用图表类型：bar (柱状图), pie (饼图), list (排行榜列表)。)。 |
+| `compareMode`   | String   | 是   | 决定图表在收到多个玩家时如何渲染：`"overlay"`（叠加模式，适用图表类型：`line` 折线图、`radar` 雷达图、`scatter` 散点图），`"aggregate"`（聚合模式，适用图表类型：`bar` 柱状图、`pie` 饼图、`list` 排行榜列表）。 |
 | `categoryField` | String   | 否   | 适用于 `"pie"`, `"list"`, 或配置了 `groupBy` 的图表。指定哪个字段作为分类的名称标签。                                                                                                                            |
 | `xAxis`         | Object   | 否   | X 轴映射规则。格式为 `{"field": "字段名", "format": "格式类型"}`。<br>`format` 可选 `"index"` (按场次顺序), `"time"` (时间戳), `"value"` (连续数值)。                                                            |
 | `yAxis`         | Object   | 否   | Y 轴映射规则。通常用于散点图配置纵坐标字段。                                                                                                                                                                     |
@@ -139,8 +139,8 @@
 
 ### 英雄 ID 查询指南 (championId)
 可以在 `filters.championId` 中指定具体的英雄。查询内部 ID 的方式：
-1. **本地文件**：查阅项目源码 `src/assets/champion.json`。
-2. **官方接口**：访问官方数据源（如 `ddragon.leagueoflegends.com/cdn/14.13.1/data/zh_CN/champion.json`），查找英雄属性中的 `key` 字段（例如亚索为 `"157"`，安妮为 `"1"`）。
+1. **官方接口**：访问官方数据源（如 `ddragon.leagueoflegends.com/api/versions.json` 获取最新版本，例如 `26.24.1`，再拉取 `ddragon.leagueoflegends.com/cdn/{version}/data/zh_CN/champion.json`），查找英雄属性中的 `key` 字段（例如亚索为 `"157"`，安妮为 `"1"`）。
+2. **应用内置**：在 Orianna 创意工坊可视化编辑器或全局筛选器中可直接搜索选择英雄并自动填入 ID。
 
 ---
 

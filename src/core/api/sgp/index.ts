@@ -29,7 +29,7 @@ export interface SgpServersConfig {
 }
 
 export class LeagueSgpApi {
-    static USER_AGENT = 'LeagueOfLegendsClient/14.13.596.7996 (rcp-be-lol-match-history)';
+    static USER_AGENT = 'LeagueOfLegendsClient/26.24.1 (rcp-be-lol-match-history)';
 
     private _sgpServerConfig: SgpServersConfig = {
         version: 0, lastUpdate: 0, servers: {}, serverNames: {},

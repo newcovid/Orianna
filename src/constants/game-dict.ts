@@ -1,17 +1,21 @@
 // src/constants/game-dict.ts
 
 export const QUEUE_TYPES: Record<number, string> = {
+    400: '匹配征召',
     420: '单双排位',
     430: '匹配模式',
     440: '灵活排位',
     450: '极地大乱斗',
     480: '快速模式',
     490: '快速匹配',
+    700: '冠军杯赛',
+    720: '大乱斗杯赛',
     900: '无限乱斗',
     1700: '斗魂竞技场',
+    1710: '斗魂竞技场',
     1900: '无限火力',
     2300: '神木之门',
-    2400: '海克斯大乱斗'
+    2400: '海克斯大乱斗',
 };
 
 export const GAME_MODES: Record<string, string> = {
@@ -20,10 +24,11 @@ export const GAME_MODES: Record<string, string> = {
     URF: '无限火力',
     TFT: '云顶之弈',
     CHERRY: '斗魂竞技场',
-    KIWI: '海克斯大乱斗'
+    KIWI: '海克斯大乱斗',
+    SWIFTPLAY: '快速模式',
+    BRAWL: '神木之门',
 };
 
-// 【新增】分路字典
 export const POSITION_TYPES: Record<string, string> = {
     TOP: '上单',
     JUNGLE: '打野',
@@ -32,7 +37,7 @@ export const POSITION_TYPES: Record<string, string> = {
     UTILITY: '辅助',
     APEX: '其他',
     NONE: '未知分路',
-    INVALID: '未知'
+    INVALID: '未知',
 };
 
 export function getQueueName(queueId: number, gameMode?: string): string {
@@ -41,7 +46,6 @@ export function getQueueName(queueId: number, gameMode?: string): string {
     return `未知模式(${queueId})`;
 }
 
-// 【新增】分路解析方法
 export function getPositionName(position: string): string {
     if (!position) return '未知';
     const upper = position.toUpperCase();

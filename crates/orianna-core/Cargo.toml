@@ -1,0 +1,13 @@
+[package]
+name = "orianna-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared core library for Orianna Desktop and Orianna Hub: SQLite WAL storage, 10-player match & timeline ingestion, and hardened plugin SQL compiler."
+
+[dependencies]
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }

@@ -9,6 +9,7 @@ yarn-error.log*
 pnpm-debug.log*
 
 # === Rust / Cargo ===
+/target/
 src-tauri/target/
 
 # === Tauri ===

@@ -11,67 +11,42 @@ npm run tauri build        # build distributable .exe
 
 # Frontend only
 npm run dev                # Vite dev server (no Tauri, limited functionality)
-npm run build              # type-check + Vite production build
+npm run build              # vue-tsc type-check + Vite production build
 
-# Rust
-cd src-tauri && cargo check   # lint Rust without full build
-cd src-tauri && cargo build   # build Rust backend
+# Rust Workspace (orianna-core + src-tauri)
+cargo test --workspace     # run unit & integration tests (core + proxy allowlist + lockfile)
+cargo check --workspace    # lint all Rust crates without full build
 ```
 
-## Architecture
+## Architecture (v2.0 M1+)
 
-Orianna is a Tauri v2 desktop app for League of Legends match-history analysis. The Rust backend acts as an HTTP proxy and LCU process inspector; all business logic lives in TypeScript.
+Orianna uses a **Rust Workspace + shared Vue 3 frontend** architecture designed to power both the offline desktop app (`src-tauri`) and the upcoming self-hostable `orianna-hub` server (`crates/orianna-hub` in M2).
 
-### Rust layer (`src-tauri/src/`)
+### Rust Workspace (`Cargo.toml`)
 
-Three Tauri commands exposed to the frontend:
-- **`get_lcu_auth`** — scans running processes for `LeagueClientUx`, extracts auth port/token/region from its CLI args
-- **`lcu_request` / `rc_request`** — local HTTPS proxies to LCU and Riot Client respectively (both use Basic Auth with `riot` as user); necessary because the LCU uses self-signed certs
-- **`proxy_request`** — general HTTP proxy that accepts arbitrary headers; used to call Riot's SGP (Server-side Gateway Protocol) endpoints from the frontend, bypassing CORS
+- **`crates/orianna-core`**: Shared pure-Rust core library:
+  - `metrics.rs`: Single source of truth for all 215 gameplay metrics (`STAT_COLUMNS`), metadata columns, and per-entity whitelists (`match_games`, `match_items`, `match_augments`).
+  - `models.rs`: Canonical 10-player match & team objective records (`MatchBundle`), compact timeline summary (`TimelineSummary`), and SGP JSON parsers (`parse_sgp_game_summary`, `parse_sgp_timeline`).
+  - `schema.rs`: SQLite WAL (`PRAGMA user_version` migrations) storing normalized `matches`, `match_participants` (all 10 players + composite indexes), `match_timelines`, `players`, plus a `match_games` compatibility SQL VIEW and lossless migration of legacy v1.x `match_games` tables.
+  - `plugin_compiler.rs`: Hardened AST-based expression parser & whitelisted plugin SQL compiler (`compile_plugin_sql`, `validate_plugin_config`) — eliminates all SQL injection vectors while safely supporting quoted Unicode aliases.
+  - `storage.rs`: `OriannaDb` transactional repository (10-player upsert, timeline storage, paginated match queries, squad synergy analytics, plugin query execution, v1/v2 JSON backup import/export).
+- **`src-tauri`**: Tauri v2 desktop shell depending on `orianna-core`:
+  - `lcu.rs`: Pooled `HttpClients` in Tauri state, strict HTTPS host allowlist on `proxy_request`, lightweight `LeagueClientUx` process inspection with ACE `lockfile` fallback.
+  - `db_commands.rs`: Async `spawn_blocking` Tauri commands exposing `OriannaDb` to the frontend.
 
-### API layer (`src/core/api/`)
+### Frontend Layer (`src/`)
 
-- **`lcu/`**: Calls `lcu_request` (via `invoke`) to talk to the local League Client. Entry point for summoner info, friends list, entitlements/session tokens
-- **`rc/`**: Calls `rc_request` for Riot Client endpoints (cross-server account alias resolution)
-- **`sgp/`**: `LeagueSgpApi` class that routes requests through `proxy_request` to Riot's SGP match-history and common endpoints. Routing is driven by `src/assets/league-servers.json` which maps server IDs to base URLs. Requires `entitlementsToken` and `leagueSessionToken` obtained through the LCU
+- **`src/core/providers/`**: `DataProvider` abstraction (`TauriLocalProvider` in M1; `HubHttpProvider` in M2) — views and stores never talk to SQLite directly.
+- **`src/core/ingestors/`**: Pluggable `MatchIngestor` abstraction (`LcuSgpIngestor` with remote `league-servers.json` hot-reload and proper non-Tencent region handling, reserving clean extension points for `LiveClientIngestor`, `RiotApiIngestor`, and 2027 *New Dawn*).
+- **`src/core/plugins/`**: `PluginEngine.renderPlugin()` executes queries via `dataProvider.runPluginQuery()` (compiled & validated in Rust `orianna-core`) and builds ECharts options / card data.
+- **`src/core/services/`**:
+  - `game-data.ts`: Unified Data Dragon (`26.x`) + CommunityDragon static asset & icon cache.
+  - `sync.ts`: Coordinates `matchIngestor` + `dataProvider.ingestSgpGames()` (full 10-player batch) and on-demand timeline fetching (`syncMatchTimeline`).
+  - `gameflow.ts`: Polls gameflow phase via `matchIngestor` and triggers `userStore.syncAfterGame()` on match end (incrementing `dataVersion` and prefetching the latest timeline).
+- **`src/store/`**: `user.ts` and `plugins.ts` Pinia stores (plugin import validates configs via `dataProvider.validatePlugin()`).
 
-### Data layer
+### Key Conventions
 
-**Database** (`src/core/db/schema.ts`): Single SQLite DB (`orianna.db`) via `tauri-plugin-sql`. One table `match_games` with a `UNIQUE(game_id, puuid)` constraint and ~215 columns (206 raw stats + 9 pre-computed `calc_*` metrics). Schema migration is additive-only via `ALTER TABLE ... ADD COLUMN` in a catch block (safe for existing DBs).
-
-**Sync** (`src/core/services/sync.ts`): `SyncService` fetches paginated match history from SGP and inserts rows. On 401, it automatically re-initializes tokens and retries once.
-
-### State management (`src/store/`)
-
-- **`user.ts`**: Central Pinia store. Manages LCU connection state, `localPlayer`, `currentViewPlayer`, and `comparePool` (persisted to `localStorage`). `smartSync()` drives data collection: it first catches up recent games, then deep-dives until all active plugin data requirements are satisfied
-- **`plugins.ts`**: Manages built-in plugins (from `src/assets/plugins/*.json` loaded via `import.meta.glob`) and user-created custom plugins (persisted to `localStorage`)
-
-### Plugin engine (`src/core/plugins/`)
-
-Plugins are JSON configs (`PluginConfig`) with four sections:
-- `manifest`: id, name, version, tags
-- `layout`: CSS grid slot and which views it mounts on (`dashboard` | `compare`)
-- `dataQuery`: declares the SQL entity (`match_games`, `match_items`, or `match_augments`), filters, metrics (fields or sanitized SQL expressions), groupBy, sortBy, outputLimit
-- `visualization`: chart type (`line`, `bar`, `radar`, `scatter`, `pie`, `stat-card`, `list`) and series definitions
-
-`PluginEngine.renderPlugin()` compiles the declarative config into parameterized SQL (with a whitelist of allowed field names from `METRICS_MAP` and safe SQL functions), queries SQLite, and builds ECharts option objects or plain data structures.
-
-The `match_items` and `match_augments` entities are virtual — the engine unpivots `item0`–`item6` and `player_augment_1`–`player_augment_6` columns via CTEs.
-
-### Views & routing
-
-| Route | View | Purpose |
-|---|---|---|
-| `/` | `Dashboard` | Plugin charts for `currentViewPlayer` |
-| `/history` | `MatchHistory` | Paginated match list |
-| `/compare` | `Compare` | Plugin charts for all players in `comparePool` |
-| `/plugins` | `Plugins` | Workshop: enable/disable, import/export plugins |
-| `/plugins/editor/:id?` | `PluginEditor` | Visual JSON editor for creating custom plugins |
-| `/settings` | `Settings` | DB management (size, vacuum, clear, import/export) |
-
-### Key conventions
-
-- All Tauri `invoke` calls go through the typed wrappers in `src/core/api/`; never call `invoke` directly from views or stores
-- `gameDataService` (`src/core/services/game-data.ts`) is a lazy singleton that must be `await`ed once before use; it provides champion/item/spell/augment name lookups from bundled JSON assets
-- The plugin SQL compiler enforces a whitelist: metric fields must exist in `METRICS_MAP` (`src/constants/metrics.ts`), expressions may only reference those same keys plus a `SAFE_SQL_FUNCTIONS` set
-- `dataVersion` (a counter in `useUserStore`) is incremented whenever new rows are inserted; views watch it to trigger re-renders without manual cache invalidation
+- All Tauri `invoke` calls stay encapsulated inside `src/core/api/` and `src/core/providers/tauri-local.ts`.
+- Never build SQL strings in TypeScript; all plugin SQL compilation & validation lives exclusively in `crates/orianna-core/src/plugin_compiler.rs`.
+- `dataVersion` in `useUserStore` drives reactive UI refreshes whenever new match data is ingested or imported.

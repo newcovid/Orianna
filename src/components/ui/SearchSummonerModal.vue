@@ -129,7 +129,7 @@
                             class="flex items-center p-2 rounded-xl bg-gray-50 hover:bg-gray-100 dark:bg-[#1a1a1e] dark:hover:bg-[#232329] border border-gray-200 dark:border-gray-800 transition-colors cursor-pointer group shadow-sm"
                             @click="handleResultClick(res)"
                         >
-                            <img :src="`https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/${res.profileIconId}.png`" class="w-10 h-10 rounded-full border border-gray-200 dark:border-gray-700 object-cover" />
+                            <img :src="gameDataService.getProfileIcon(res.profileIconId)" class="w-10 h-10 rounded-full border border-gray-200 dark:border-gray-700 object-cover" />
                             <div class="ml-3 flex-1 min-w-0">
                                 <div class="flex items-center gap-1.5">
                                     <span class="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{{ res.gameName }}</span>
@@ -188,12 +188,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, reactive } from 'vue';
 import { Search, X, Pin, Eye, UserPlus, UserMinus, Loader2, ChevronDown, UserX } from 'lucide-vue-next';
-import { lcuApi } from '../../core/api/lcu';
-import { rcApi } from '../../core/api/rc'; 
-import { sgpApi } from '../../core/api/sgp/index';
-import { syncService } from '../../core/services/sync';
+import { matchIngestor } from '../../core/ingestors';
+import { gameDataService } from '../../core/services/game-data';
 import { useUserStore, type AppPlayer } from '../../store/user';
-import serverData from '../../assets/league-servers.json';
+
+const serverData = computed(() => matchIngestor.getServersConfig());
 
 const show = defineModel<boolean>('show', { default: false });
 const userStore = useUserStore();
@@ -208,13 +207,14 @@ const isTencentRegion = computed(() => localSgpServerId.value.startsWith('TENCEN
 
 const tencentServers = computed(() => {
     if (!isTencentRegion.value) return [];
-    return (serverData.tencentServerMatchHistoryInteroperability || []).map(id => ({
-        label: (serverData.serverNames as any)['zh-CN'][id] || id,
+    const cfg = serverData.value;
+    return (cfg.tencentServerMatchHistoryInteroperability || []).map(id => ({
+        label: (cfg.serverNames as any)['zh-CN']?.[id] || id,
         value: id
     }));
 });
 
-const getServerName = (id: string) => (serverData.serverNames as any)['zh-CN'][id] || id;
+const getServerName = (id: string) => (serverData.value.serverNames as any)['zh-CN']?.[id] || id;
 const isCrossServer = (id?: string) => id && id !== localSgpServerId.value;
 
 const placeholderTexts = ["输入 PUUID 或 游戏名#标签", "例如：春秋蝉#23760", "或者仅游戏名模糊搜索"];
@@ -290,22 +290,20 @@ const handleSearch = async () => {
     searchProgress.type = searchType.value as any;
 
     try {
-        if (!sgpApi.hasLeagueSessionToken()) await syncService.initializeEnvironment();
-
         if (searchType.value === 'puuid') {
             if (!isCrossServer(sgpServerId.value)) {
-                const summoner = await lcuApi.getSummonerByPuuid(searchText.value);
+                const summoner = await matchIngestor.getSummonerByPuuid(searchText.value);
                 if (summoner && summoner.puuid) searchResult.value.push(formatLcuSummoner(summoner, sgpServerId.value));
                 else isEmpty.value = true;
             } else {
-                const res = await sgpApi.getSummonerByPuuid(sgpServerId.value, searchText.value);
-                if (!res.data || res.data.length === 0) { isEmpty.value = true; return; }
+                const sgpList = await matchIngestor.getCrossServerSummoner(sgpServerId.value, searchText.value);
+                if (!sgpList || sgpList.length === 0) { isEmpty.value = true; return; }
                 
-                const summoner = res.data[0];
+                const summoner = sgpList[0];
                 let gn = summoner.name || summoner.gameName, tl = summoner.tagLine;
                 
                 try {
-                    const rcNameset = await rcApi.getPlayerAccountNameset([searchText.value]);
+                    const rcNameset = await matchIngestor.lookupAccountNameset([searchText.value]);
                     if (rcNameset && rcNameset.namesets && rcNameset.namesets.length > 0) {
                         gn = rcNameset.namesets[0].gnt.gameName;
                         tl = rcNameset.namesets[0].gnt.tagLine;
@@ -320,7 +318,7 @@ const handleSearch = async () => {
         } 
         
         else if (searchType.value === 'fuzzy') {
-            const aliases = await rcApi.getPlayerAccountAlias(searchText.value.trim());
+            const aliases = await matchIngestor.lookupAccountAlias(searchText.value.trim());
             if (!aliases || aliases.length === 0) { isEmpty.value = true; return; }
 
             searchProgress.total = aliases.length;
@@ -330,12 +328,12 @@ const handleSearch = async () => {
                 if (!searchProgress.isProcessing) break;
                 try {
                     if (!isCrossServer(sgpServerId.value)) {
-                        const summoner = await lcuApi.getSummonerByPuuid(alias.puuid);
+                        const summoner = await matchIngestor.getSummonerByPuuid(alias.puuid);
                         if (summoner && summoner.puuid) { searchResult.value.push(formatLcuSummoner(summoner, sgpServerId.value)); added++; }
                     } else {
-                        const res = await sgpApi.getSummonerByPuuid(sgpServerId.value, alias.puuid);
-                        if (res.data && res.data.length > 0) {
-                            const formatted = formatLcuSummoner(res.data[0], sgpServerId.value);
+                        const sgpList = await matchIngestor.getCrossServerSummoner(sgpServerId.value, alias.puuid);
+                        if (sgpList && sgpList.length > 0) {
+                            const formatted = formatLcuSummoner(sgpList[0], sgpServerId.value);
                             formatted.gameName = alias.alias?.game_name || formatted.gameName;
                             formatted.tagLine = alias.alias?.tag_line || formatted.tagLine;
                             searchResult.value.push(formatted);
@@ -351,19 +349,19 @@ const handleSearch = async () => {
 
         else if (searchType.value === 'exact') {
             const [gameName, tagLine] = searchText.value.split('#');
-            const aliases = await rcApi.getPlayerAccountAlias(gameName.trim(), tagLine.trim());
+            const aliases = await matchIngestor.lookupAccountAlias(gameName.trim(), tagLine.trim());
             
             if (!aliases || aliases.length === 0) { isEmpty.value = true; return; }
             const alias = aliases[0];
 
             if (!isCrossServer(sgpServerId.value)) {
-                const summoner = await lcuApi.getSummonerByPuuid(alias.puuid);
+                const summoner = await matchIngestor.getSummonerByPuuid(alias.puuid);
                 if (summoner && summoner.puuid) searchResult.value.push(formatLcuSummoner(summoner, sgpServerId.value));
                 else isEmpty.value = true;
             } else {
-                const res = await sgpApi.getSummonerByPuuid(sgpServerId.value, alias.puuid);
-                if (res.data && res.data.length > 0) {
-                    const formatted = formatLcuSummoner(res.data[0], sgpServerId.value);
+                const sgpList = await matchIngestor.getCrossServerSummoner(sgpServerId.value, alias.puuid);
+                if (sgpList && sgpList.length > 0) {
+                    const formatted = formatLcuSummoner(sgpList[0], sgpServerId.value);
                     formatted.gameName = alias.alias?.game_name || formatted.gameName;
                     formatted.tagLine = alias.alias?.tag_line || formatted.tagLine;
                     searchResult.value.push(formatted);

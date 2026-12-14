@@ -17,9 +17,9 @@
           >
             <img 
               v-if="userStore.currentViewPlayer"
-              :src="`https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/${userStore.currentViewPlayer.profileIconId}.png`" 
+              :src="gameDataService.getProfileIcon(userStore.currentViewPlayer.profileIconId)" 
               class="w-full h-full rounded-[10px] object-cover border border-white dark:border-[#1a1a1a]"
-              @error="(e) => (e.target as HTMLImageElement).src = 'https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/0.png'"
+              @error="(e) => (e.target as HTMLImageElement).src = gameDataService.getProfileIcon(0)"
             />
           </div>
           <!-- 等级框：半透明胶囊，尺寸迷你，位置靠下 -->
@@ -92,7 +92,6 @@
             :key="plugin.manifest.id"
             :config="plugin"
             :players="currentUserContext"
-            :globalFilters="{}" 
           />
         </div>
       </div>
@@ -111,7 +110,8 @@ import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick } from 'vue'
 import Sortable from 'sortablejs';
 import { useUserStore } from '../store/user';
 import { usePluginStore } from '../store/plugins';
-import { dbService } from '../core/db/schema';
+import { dataProvider } from '../core/providers';
+import { gameDataService } from '../core/services/game-data';
 import DynamicPlugin from '../components/ui/DynamicPlugin.vue';
 import type { PlayerContext } from '../core/plugins/types';
 import { UserPlus, UserMinus, Loader2 } from 'lucide-vue-next';
@@ -189,13 +189,12 @@ const getResponsiveGridClass = (grid: string) => {
 };
 
 const updateBasicInfo = async () => {
-  if (!userStore.currentViewPlayer || !dbService.isReady) return;
-  const res = await dbService.instance.select<any[]>('SELECT COUNT(*) as cnt FROM match_games WHERE puuid = $1', [userStore.currentViewPlayer.puuid]);
-  totalMatches.value = res.length > 0 ? (Number(res[0].cnt) || 0) : 0;
+  if (!userStore.currentViewPlayer || !dataProvider.isReady) return;
+  totalMatches.value = await dataProvider.countMatches(userStore.currentViewPlayer.puuid);
 };
 
 onMounted(async () => {
-  await dbService.ready;
+  await dataProvider.ready;
   isDbReady.value = true;
   await updateBasicInfo();
   if (userStore.currentViewPlayer) {

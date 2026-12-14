@@ -346,13 +346,9 @@ const handleImport = (event: Event) => {
     reader.onload = async (e) => {
         try {
             const content = e.target?.result as string;
-            const parsedData = JSON.parse(content);
-            
-            if (!Array.isArray(parsedData)) throw new Error('非预期的数据备份格式。');
-            
-            const importedCount = await userStore.importDatabase(parsedData);
+            const importedCount = await userStore.importDatabase(content);
             await refreshDbSize();
-            showToast(`成功恢复并合入 ${importedCount} 条历史记录`);
+            showToast(`成功恢复并合入 ${importedCount} 条参与者战绩记录`);
             
         } catch (err) {
             console.error('[Orianna] JSON 文件解析或导入失败:', err);

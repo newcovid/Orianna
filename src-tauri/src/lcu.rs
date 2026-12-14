@@ -1,8 +1,55 @@
-// src-tauri/src/lcu.rs
+//! LCU / Riot Client process inspection (with ACE `lockfile` fallback) and pooled,
+//! allowlisted HTTPS proxy gateway.
+
+use orianna_core::security::{is_sgp_host, parse_lockfile_content, validate_proxy_url};
 use reqwest::{Client, Method};
 use serde::Serialize;
 use std::collections::HashMap;
-use sysinfo::System;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use sysinfo::{ProcessRefreshKind, System, UpdateKind};
+use tauri::State;
+
+/// Shared pooled HTTP clients managed by Tauri state.
+pub struct HttpClients {
+    /// Local loopback client (127.0.0.1 LCU / Riot Client self-signed certs).
+    pub local: Client,
+    /// Strict TLS client for public HTTPS endpoints (DDragon, CDragon, Orianna Hub, Riot API).
+    pub strict: Client,
+    /// Fallback client used ONLY for Tencent/Riot SGP endpoints if internal CA validation fails.
+    pub sgp_compat: Client,
+}
+
+impl HttpClients {
+    pub fn new() -> Result<Self, String> {
+        let local = Client::builder()
+            .danger_accept_invalid_certs(true)
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| format!("local HTTP client init error: {}", e))?;
+
+        let strict = Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("strict HTTP client init error: {}", e))?;
+
+        let sgp_compat = Client::builder()
+            .danger_accept_invalid_certs(true)
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("sgp compat HTTP client init error: {}", e))?;
+
+        Ok(Self {
+            local,
+            strict,
+            sgp_compat,
+        })
+    }
+}
 
 #[derive(Serialize)]
 pub struct LcuAuth {
@@ -11,79 +58,165 @@ pub struct LcuAuth {
     pub pid: u32,
     pub region: String,
     pub rso_platform_id: String,
-    pub rc_port: u16,     // [新增] Riot Client 端口
-    pub rc_token: String, // [新增] Riot Client Token
+    pub rc_port: u16,
+    pub rc_token: String,
+    pub source: String,
+}
+
+fn read_lockfile(path: &Path) -> Option<(u32, u16, String)> {
+    let content = std::fs::read_to_string(path).ok()?;
+    parse_lockfile_content(&content)
+}
+
+fn try_read_riot_client_lockfile() -> Option<(u16, String)> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA")?;
+    let lockfile = PathBuf::from(local_app_data)
+        .join("Riot Games")
+        .join("Riot Client")
+        .join("Config")
+        .join("lockfile");
+    let (_, port, token) = read_lockfile(&lockfile)?;
+    Some((port, token))
+}
+
+fn try_find_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("lockfile"));
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join("lockfile"));
+        }
+    }
+    // Common Riot / Tencent WeGame LeagueClient install locations on Windows
+    for drive in ["C:", "D:", "E:", "F:"] {
+        candidates.push(PathBuf::from(format!(r"{}\Riot Games\League of Legends\lockfile", drive)));
+        candidates.push(PathBuf::from(format!(r"{}\WeGameApps\英雄联盟\LeagueClient\lockfile", drive)));
+        candidates.push(PathBuf::from(format!(r"{}\Program Files\腾讯游戏\英雄联盟\LeagueClient\lockfile", drive)));
+        candidates.push(PathBuf::from(format!(r"{}\腾讯游戏\英雄联盟\LeagueClient\lockfile", drive)));
+    }
+    for path in candidates {
+        if path.is_file() {
+            if let Some(parsed) = read_lockfile(&path) {
+                return Some(parsed);
+            }
+        }
+    }
+    None
 }
 
 #[tauri::command]
 pub fn get_lcu_auth() -> Result<LcuAuth, String> {
-    let mut sys = System::new_all();
-    sys.refresh_processes();
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessRefreshKind::new()
+            .with_cmd(UpdateKind::Always)
+            .with_exe(UpdateKind::Always),
+    );
+
+    let mut fallback_exe_dir: Option<PathBuf> = None;
 
     for (pid, process) in sys.processes() {
-        if process.name().to_lowercase().contains("leagueclientux") {
-            let cmd = process.cmd();
-            let mut port: u16 = 0;
-            let mut token = String::new();
-            let mut region = String::new();
-            let mut rso_platform_id = String::new();
-            let mut rc_port: u16 = 0;
-            let mut rc_token = String::new();
+        let name_lower = process.name().to_lowercase();
+        if !name_lower.contains("leagueclientux") && !name_lower.contains("leagueclient") {
+            continue;
+        }
 
-            for arg in cmd {
-                if arg.starts_with("--app-port=") {
-                    port = arg.replace("--app-port=", "").parse().unwrap_or(0);
-                } else if arg.starts_with("--remoting-auth-token=") {
-                    token = arg.replace("--remoting-auth-token=", "");
-                } else if arg.starts_with("--region=") {
-                    region = arg.replace("--region=", "");
-                } else if arg.starts_with("--rso_platform_id=") {
-                    rso_platform_id = arg.replace("--rso_platform_id=", "");
-                } else if arg.starts_with("--riotclient-app-port=") {
-                    rc_port = arg
-                        .replace("--riotclient-app-port=", "")
-                        .parse()
-                        .unwrap_or(0);
-                } else if arg.starts_with("--riotclient-auth-token=") {
-                    rc_token = arg.replace("--riotclient-auth-token=", "");
+        if fallback_exe_dir.is_none() {
+            if let Some(exe) = process.exe() {
+                if let Some(parent) = exe.parent() {
+                    fallback_exe_dir = Some(parent.to_path_buf());
                 }
             }
+        }
 
-            if port != 0 && !token.is_empty() {
-                return Ok(LcuAuth {
-                    port,
-                    token,
-                    pid: pid.as_u32(),
-                    region,
-                    rso_platform_id,
-                    rc_port,
-                    rc_token,
-                });
+        if !name_lower.contains("leagueclientux") {
+            continue;
+        }
+
+        let cmd = process.cmd();
+        let mut port: u16 = 0;
+        let mut token = String::new();
+        let mut region = String::new();
+        let mut rso_platform_id = String::new();
+        let mut rc_port: u16 = 0;
+        let mut rc_token = String::new();
+
+        for arg in cmd {
+            if let Some(v) = arg.strip_prefix("--app-port=") {
+                port = v.parse().unwrap_or(0);
+            } else if let Some(v) = arg.strip_prefix("--remoting-auth-token=") {
+                token = v.to_string();
+            } else if let Some(v) = arg.strip_prefix("--region=") {
+                region = v.to_string();
+            } else if let Some(v) = arg.strip_prefix("--rso_platform_id=") {
+                rso_platform_id = v.to_string();
+            } else if let Some(v) = arg.strip_prefix("--riotclient-app-port=") {
+                rc_port = v.parse().unwrap_or(0);
+            } else if let Some(v) = arg.strip_prefix("--riotclient-auth-token=") {
+                rc_token = v.to_string();
             }
         }
+
+        if port != 0 && !token.is_empty() {
+            if rc_port == 0 || rc_token.is_empty() {
+                if let Some((rp, rt)) = try_read_riot_client_lockfile() {
+                    rc_port = rp;
+                    rc_token = rt;
+                }
+            }
+            return Ok(LcuAuth {
+                port,
+                token,
+                pid: pid.as_u32(),
+                region,
+                rso_platform_id,
+                rc_port,
+                rc_token,
+                source: "process_cmdline".to_string(),
+            });
+        }
+    }
+
+    // ACE / restricted-cmdline fallback: inspect lockfile directly.
+    if let Some((pid, port, token)) = try_find_lcu_lockfile(fallback_exe_dir.as_deref()) {
+        let (rc_port, rc_token) = try_read_riot_client_lockfile().unwrap_or((0, String::new()));
+        return Ok(LcuAuth {
+            port,
+            token,
+            pid,
+            region: String::new(),
+            rso_platform_id: String::new(),
+            rc_port,
+            rc_token,
+            source: "lockfile_fallback".to_string(),
+        });
     }
 
     Err("League Client is not running".to_string())
 }
 
-// LCU 本地请求
+fn validate_local_endpoint(endpoint: &str) -> Result<(), String> {
+    if !endpoint.starts_with('/') || endpoint.contains("://") {
+        return Err(format!("非法本地端点路径: {}", endpoint));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn lcu_request(
+    clients: State<'_, HttpClients>,
     port: u16,
     token: String,
     method: String,
     endpoint: String,
     body: Option<String>,
 ) -> Result<String, String> {
-    let client = Client::builder()
-        .danger_accept_invalid_certs(true)
-        .build()
-        .map_err(|e| format!("Client build error: {}", e))?;
-
+    validate_local_endpoint(&endpoint)?;
     let url = format!("https://127.0.0.1:{}{}", port, endpoint);
     let req_method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::GET);
 
-    let mut req = client
+    let mut req = clients
+        .local
         .request(req_method, url)
         .basic_auth("riot", Some(token));
 
@@ -103,26 +236,23 @@ pub async fn lcu_request(
     Ok(text)
 }
 
-// [新增] Riot Client 专用本地请求
 #[tauri::command]
 pub async fn rc_request(
+    clients: State<'_, HttpClients>,
     port: u16,
     token: String,
     method: String,
     endpoint: String,
     body: Option<String>,
 ) -> Result<String, String> {
-    let client = Client::builder()
-        .danger_accept_invalid_certs(true)
-        .build()
-        .map_err(|e| format!("Client build error: {}", e))?;
-
+    validate_local_endpoint(&endpoint)?;
     let url = format!("https://127.0.0.1:{}{}", port, endpoint);
     let req_method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::GET);
 
-    let mut req = client
+    let mut req = clients
+        .local
         .request(req_method, url)
-        .basic_auth("riot", Some(token)); // RC 也使用 Basic Auth "riot" 用户
+        .basic_auth("riot", Some(token));
 
     if let Some(b) = body {
         req = req.header("Content-Type", "application/json").body(b);
@@ -140,35 +270,38 @@ pub async fn rc_request(
     Ok(text)
 }
 
-// 万能网络代理网关（完美解决 SGP 跨域与权限问题）
 #[tauri::command]
 pub async fn proxy_request(
+    clients: State<'_, HttpClients>,
     method: String,
     url: String,
     headers: HashMap<String, String>,
     body: Option<String>,
 ) -> Result<String, String> {
-    let client = Client::builder()
-        .danger_accept_invalid_certs(true)
-        .build()
-        .map_err(|e| format!("Client build error: {}", e))?;
-
+    let parsed_url = validate_proxy_url(&url).map_err(|e| e.to_string())?;
+    let host = parsed_url.host_str().unwrap_or_default().to_string();
     let req_method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::GET);
 
-    let mut req = client.request(req_method, url);
+    let send_with = |client: &Client| {
+        let mut req = client.request(req_method.clone(), parsed_url.clone());
+        for (k, v) in &headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(b) = &body {
+            req = req.body(b.clone());
+        }
+        req.send()
+    };
 
-    for (k, v) in headers {
-        req = req.header(&k, &v);
-    }
-
-    if let Some(b) = body {
-        req = req.body(b);
-    }
-
-    let res = req
-        .send()
-        .await
-        .map_err(|e| format!("代理请求发送失败: {}", e))?;
+    // Always try strict TLS first; only fall back to compat client for Riot/Tencent SGP hosts
+    // whose internal cluster CA may not be in the Windows system trust store.
+    let res = match send_with(&clients.strict).await {
+        Ok(r) => r,
+        Err(strict_err) if is_sgp_host(&host) => send_with(&clients.sgp_compat)
+            .await
+            .map_err(|e| format!("代理请求发送失败: {} (strict: {})", e, strict_err))?,
+        Err(e) => return Err(format!("代理请求发送失败: {}", e)),
+    };
 
     let status = res.status();
     let text = res

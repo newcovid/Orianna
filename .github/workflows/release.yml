@@ -28,7 +28,7 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: './src-tauri -> target'
+          workspaces: '. -> target'
 
       - name: Install frontend dependencies
         run: npm ci
@@ -51,6 +51,12 @@ jobs:
           file: src-tauri/tauri.conf.json
           field: version
           value: ${{ steps.version.outputs.VERSION }}
+
+      - name: Sync version to workspace Cargo.toml
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.VERSION }}"
+          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$version`"" | Set-Content Cargo.toml
 
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
@@ -80,8 +86,9 @@ jobs:
           $version = "${{ steps.version.outputs.VERSION }}"
           $dir = "Orianna-${version}-portable"
           New-Item -ItemType Directory -Path $dir
-          Copy-Item "src-tauri/target/release/Orianna.exe" $dir/
-          Get-ChildItem "src-tauri/target/release/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $dir/
+          $releaseDir = if (Test-Path "target/release/Orianna.exe") { "target/release" } else { "src-tauri/target/release" }
+          Copy-Item "$releaseDir/Orianna.exe" $dir/
+          Get-ChildItem "$releaseDir/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $dir/
           Compress-Archive -Path $dir -DestinationPath "${dir}.zip"
 
       - name: Upload portable zip to release

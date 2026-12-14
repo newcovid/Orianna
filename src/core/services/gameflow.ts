@@ -1,11 +1,11 @@
 // src/core/services/gameflow.ts
-import { lcuApi } from '../api/lcu';
-import { syncService } from './sync';
+import { matchIngestor } from '../ingestors';
 import { useUserStore } from '../../store/user';
 
 export class GameflowService {
     private isRunning = false;
-    private currentPhase: string = 'None';
+    private currentPhase = 'None';
+    private pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
     startListening() {
         if (this.isRunning) return;
@@ -15,47 +15,40 @@ export class GameflowService {
 
     stopListening() {
         this.isRunning = false;
+        if (this.pendingTimer) {
+            clearTimeout(this.pendingTimer);
+            this.pendingTimer = null;
+        }
     }
 
     private async pollGameflow() {
         while (this.isRunning) {
             try {
-                if (lcuApi.isConnected) {
-                    const phase = await lcuApi.request<string>('GET', '/lol-gameflow/v1/gameflow-phase');
+                if (matchIngestor.isConnected()) {
+                    const phase = await matchIngestor.getGameflowPhase();
 
-                    // 当状态从 游戏中(InProgress) 切换为 结算等待/结束/无(None) 时，说明打完了一把
-                    if (this.currentPhase === 'InProgress' && ['WaitingForStats', 'EndOfGame', 'None'].includes(phase)) {
-                        console.log('[Orianna] 检测到游戏结束，开始自动拉取最新战绩...');
-                        const userStore = useUserStore();
-
-                        // [修复 TS2339] 替换废弃的 summonerInfo，使用 localPlayer
-                        if (userStore.localPlayer?.puuid) {
-                            userStore.isSyncing = true;
-                            // 给服务器10秒缓冲时间生成对局数据
-                            setTimeout(async () => {
-                                try {
-                                    // [修复 TS2345] 补齐 syncPlayerGames 所需的全部参数签名：puuid, targetSgpServerId, offset, count
-                                    await syncService.syncPlayerGames(
-                                        userStore.localPlayer!.puuid,
-                                        userStore.localPlayer!.sgpServerId,
-                                        0,
-                                        10
-                                    );
-                                    // 触发一个全局事件通知图表刷新
-                                    window.dispatchEvent(new CustomEvent('orianna-sync-completed'));
-                                } finally {
-                                    userStore.isSyncing = false;
-                                }
-                            }, 10000);
-                        }
+                    // Transition from InProgress -> EndOfGame / WaitingForStats / None means a match just ended.
+                    if (
+                        this.currentPhase === 'InProgress' &&
+                        ['WaitingForStats', 'EndOfGame', 'None'].includes(phase)
+                    ) {
+                        console.log('[Orianna Gameflow] 检测到对局结束，10 秒后自动拉取最新 10 人战绩与时间线...');
+                        if (this.pendingTimer) clearTimeout(this.pendingTimer);
+                        this.pendingTimer = setTimeout(async () => {
+                            try {
+                                const userStore = useUserStore();
+                                await userStore.syncAfterGame();
+                            } catch (err) {
+                                console.error('[Orianna Gameflow] 局后自动同步失败:', err);
+                            }
+                        }, 10_000);
                     }
                     this.currentPhase = phase;
                 }
-            } catch (error) {
-                // 静默失败，可能是客户端短暂离线
+            } catch {
+                // Silent retry when League Client is temporarily unreachable
             }
-            // 每 5 秒轮询一次，性能损耗极低
-            await new Promise(res => setTimeout(res, 5000));
+            await new Promise((res) => setTimeout(res, 5000));
         }
     }
 }

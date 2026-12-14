@@ -36,9 +36,9 @@
         <div class="w-11 h-11 rounded-full p-0.5 transition-transform group-hover:scale-105" :class="userStore.isLcuConnected ? 'bg-linear-to-tr from-green-400 to-emerald-600' : 'bg-gray-300 dark:bg-gray-700'">
           <img 
             v-if="userStore.localPlayer"
-            :src="`https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/${userStore.localPlayer.profileIconId}.png`" 
+            :src="gameDataService.getProfileIcon(userStore.localPlayer.profileIconId)" 
             class="w-full h-full rounded-full object-cover border-2 border-white dark:border-[#1a1a1a]"
-            @error="(e) => (e.target as HTMLImageElement).src = 'https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/0.png'"
+            @error="(e) => (e.target as HTMLImageElement).src = gameDataService.getProfileIcon(0)"
           />
           <div v-else class="w-full h-full rounded-full border-2 border-white dark:border-[#1a1a1a] bg-gray-200 dark:bg-gray-800 flex items-center justify-center">
             <UserX class="w-5 h-5 text-gray-400" />
@@ -133,7 +133,7 @@
               <div v-if="userStore.currentViewPlayer?.puuid === p.puuid" class="absolute left-0 top-0 bottom-0 w-1 bg-indigo-500"></div>
               
               <div class="relative w-8 h-8 shrink-0 ml-1">
-                <img :src="`https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/${p.profileIconId}.png`" class="w-full h-full rounded-lg object-cover ring-1 ring-black/5 dark:ring-white/10" />
+                <img :src="gameDataService.getProfileIcon(p.profileIconId)" class="w-full h-full rounded-lg object-cover ring-1 ring-black/5 dark:ring-white/10" />
               </div>
               <div class="flex-1 min-w-0 flex flex-col justify-center">
                 <div class="text-xs font-bold text-gray-900 dark:text-gray-100 truncate" :class="{'text-indigo-600 dark:text-indigo-400': userStore.currentViewPlayer?.puuid === p.puuid}">{{ p.gameName }}</div>
@@ -196,7 +196,7 @@
               @dblclick="handleViewPlayer(friend)"
             >
               <div class="relative w-10 h-10 shrink-0">
-                <img :src="`https://wegame.gtimg.com/g.26-r.c2d3c/helper/lol/assis/images/resources/usericon/${friend.profileIconId}.png`" class="w-full h-full rounded-xl object-cover" />
+                <img :src="gameDataService.getProfileIcon(friend.profileIconId)" class="w-full h-full rounded-xl object-cover" />
                 <div 
                   class="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-[#1a1a1a]"
                   :class="{
@@ -256,6 +256,7 @@ import {
   Eye, X, Search, Sun, Moon 
 } from 'lucide-vue-next';
 import { useUserStore, type AppPlayer } from '../store/user';
+import { gameDataService } from '../core/services/game-data';
 import SearchSummonerModal from '../components/ui/SearchSummonerModal.vue';
 
 const userStore = useUserStore();
