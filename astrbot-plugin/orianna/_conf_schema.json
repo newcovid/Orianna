@@ -10,14 +10,19 @@
     "default": ""
   },
   "public_base_url": {
-    "description": "分享链接对外公网域名",
+    "description": "分享链接对外公网地址（支持子路径如 https://mchaut.top/orianna 或独立域名 https://orianna.mchaut.top）",
     "type": "string",
-    "default": "https://orianna.mchaut.top"
+    "default": "https://mchaut.top/orianna"
   },
   "official_group_openid": {
-    "description": "允许使用本插件的 QQ 官方群 OpenID（支持单个或多个逗号分隔）",
+    "description": "主允许的 QQ 官方群 OpenID",
     "type": "string",
     "default": ""
+  },
+  "official_group_openids": {
+    "description": "额外允许的 QQ 官方群 OpenID 列表（兼容 GroupScope 多群配置）",
+    "type": "list",
+    "default": []
   },
   "poll_interval_seconds": {
     "description": "轮询车队对局合并播报队列的间隔秒数",

@@ -122,8 +122,18 @@ class OriannaPlugin(Star):
     def _allowed_groups_list(self) -> list[str]:
         if self.scope is not None:
             return list(getattr(self.scope, "groups", []) or [])
+        groups: list[str] = []
         raw = str(self.config.get("official_group_openid") or "").strip()
-        return [g.strip() for g in raw.split(",") if g.strip()]
+        for g in raw.split(","):
+            if g.strip() and g.strip() not in groups:
+                groups.append(g.strip())
+        extra = self.config.get("official_group_openids") or []
+        if isinstance(extra, list):
+            for g in extra:
+                gs = str(g or "").strip()
+                if gs and gs not in groups:
+                    groups.append(gs)
+        return groups
 
     def _group_allowed(self, event: AstrMessageEvent) -> bool:
         if self.scope is not None:

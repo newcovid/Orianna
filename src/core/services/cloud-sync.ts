@@ -36,7 +36,7 @@ interface QueuedTimelineItem {
 const CONFIG_KEY = 'orianna_hub_sync_config_v1';
 const MATCH_QUEUE_KEY = 'orianna_hub_sync_queue_matches_v1';
 const REMOTE_SERVERS_URL_KEY = 'orianna_remote_sgp_servers_url';
-const DEFAULT_HUB_URL = 'https://orianna.mchaut.top';
+const DEFAULT_HUB_URL = 'https://mchaut.top/orianna';
 
 function loadConfig(): CloudSyncConfig {
     try {

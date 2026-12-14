@@ -131,7 +131,11 @@ export class HubApiClient {
     private useCookies: boolean;
 
     constructor(opts: HubClientOptions = {}) {
-        this.baseUrl = (opts.baseUrl || '').replace(/\/+$/, '');
+        const defaultBase =
+            opts.baseUrl !== undefined
+                ? opts.baseUrl
+                : (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+        this.baseUrl = defaultBase.replace(/\/+$/, '');
         this.pat = opts.pat || '';
         this.useCookies = opts.useCookies ?? !this.pat;
     }

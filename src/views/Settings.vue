@@ -131,7 +131,7 @@
                     <input
                         v-model.trim="hubCfg.hubUrl"
                         @blur="saveHubCfg"
-                        placeholder="https://orianna.mchaut.top"
+                        placeholder="https://mchaut.top/orianna"
                         class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-black/25 border border-slate-200 dark:border-gray-700 text-sm font-mono outline-none focus:border-indigo-500"
                     />
                 </div>

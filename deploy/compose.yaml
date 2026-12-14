@@ -17,7 +17,7 @@ services:
       ORIANNA_REGISTRATION_MODE: invite
       ORIANNA_MAX_USERS: "32"
       ORIANNA_COOKIE_SECURE: "true"
-      ORIANNA_PUBLIC_BASE_URL: https://orianna.mchaut.top
+      ORIANNA_PUBLIC_BASE_URL: https://mchaut.top/orianna
       ORIANNA_SQUAD_DEBOUNCE_SECS: "45"
       RUST_LOG: orianna_hub=info
     volumes:

@@ -4,7 +4,7 @@ import MainLayout from '../layout/MainLayout.vue';
 import { getHubProvider } from '../core/providers';
 
 const router = createRouter({
-    history: createWebHistory(),
+    history: createWebHistory(import.meta.env.BASE_URL),
     routes: [
         {
             path: '/login',
