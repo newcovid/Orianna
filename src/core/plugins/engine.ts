@@ -75,6 +75,17 @@ export class PluginEngine {
         }
     }
 
+    /**
+     * Builds a RenderResult directly from pre-fetched datasets (e.g., `/s/:token` public share pages).
+     */
+    public static buildVisualizationFromDatasets(
+        plugin: PluginConfig,
+        datasets: PlayerDataset[]
+    ): RenderResult {
+        const players = datasets.map((d) => d.player);
+        return this.buildVisualization(plugin.visualization, datasets, plugin.dataQuery, players);
+    }
+
     private static getFieldLabel(aliasOrField: string, query: PluginDataQuery): string {
         const metric = query.metrics.find((m) => m.alias === aliasOrField || m.field === aliasOrField);
         if (metric && metric.expression) return METRICS_MAP[aliasOrField] || aliasOrField;

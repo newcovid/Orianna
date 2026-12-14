@@ -1,6 +1,7 @@
 // src/core/services/sync.ts
 import { matchIngestor } from '../ingestors';
 import { dataProvider, type IngestStats } from '../providers';
+import { cloudSyncService } from './cloud-sync';
 
 export class SyncService {
     public syncingPlayers = new Set<string>();
@@ -55,6 +56,8 @@ export class SyncService {
 
             // Full 10-player batch upsert in a single Rust SQLite WAL transaction.
             const stats = await dataProvider.ingestSgpGames(games, serverId);
+            // Fire-and-forget opt-in cloud sync (never blocks local UX, never sends LCU/SGP tokens).
+            cloudSyncService.enqueueSgpGames(games, serverId);
             const gameIds = games
                 .map((g) => ({
                     platformId: serverId,
@@ -88,7 +91,9 @@ export class SyncService {
         );
         if (!timeline) return false;
 
-        await dataProvider.ingestSgpTimeline(platformId === 'LEGACY' ? serverId : platformId, gameId, timeline);
+        const resolvedPlatform = platformId === 'LEGACY' ? serverId : platformId;
+        await dataProvider.ingestSgpTimeline(resolvedPlatform, gameId, timeline);
+        cloudSyncService.enqueueTimeline(resolvedPlatform, gameId, timeline);
         return true;
     }
 }

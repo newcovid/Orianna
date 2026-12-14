@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/orianna-core",
+    "crates/orianna-hub",
     "src-tauri",
 ]
 

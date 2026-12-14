@@ -20,6 +20,11 @@ src-tauri/gen/schemas
 *.db-shm
 *.db-wal
 
+# === Python ===
+__pycache__/
+*.py[cod]
+*.egg-info/
+
 # === Environment ===
 .env
 .env.*

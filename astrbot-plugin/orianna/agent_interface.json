@@ -1,0 +1,47 @@
+{
+  "summary": "联动 Orianna Hub 与 QQ 群，支持群成员自主绑定 Riot ID、查询近期战绩、10人完整对局复盘、开黑羁绊排行、AI 闭环生成图表插件，以及按群开关车队完赛播报与周报。",
+  "natural_hints": [
+    "用户问某人最近英雄联盟战绩、大乱斗/排位数据、某局复盘、谁是开黑毒瘤/大腿、现在谁在打LOL，或要求画自定义数据图表时，优先调用 lol_* 系列工具。",
+    "启用后可通过对话按群配置本群的 Orianna 功能总开关、车队完赛合并播报、周报推送、最少车队人数阈值与卡片主题。"
+  ],
+  "extra_configs": [
+    {
+      "name": "group_settings",
+      "relative_path": "orianna_groups.json",
+      "description": "本群 Orianna 英雄联盟功能与推送开关",
+      "group_scoped": true,
+      "fields": [
+        {
+          "key": "enabled",
+          "type": "bool",
+          "description": "是否在本群启用 Orianna 战绩查询与指令",
+          "default": true
+        },
+        {
+          "key": "squad_broadcast",
+          "type": "bool",
+          "description": "当本群多名已授权成员同队打完一局时，是否防抖合并播报复盘图卡",
+          "default": true
+        },
+        {
+          "key": "weekly_digest",
+          "type": "bool",
+          "description": "是否在每周日晚推送本群英雄联盟周报榜单",
+          "default": true
+        },
+        {
+          "key": "min_squad_members",
+          "type": "int",
+          "description": "触发车队完赛播报所需的最少本群成员人数（建议 2）",
+          "default": 2
+        },
+        {
+          "key": "card_theme",
+          "type": "string",
+          "description": "Bento 战绩图卡主题风格（dark 或 light）",
+          "default": "dark"
+        }
+      ]
+    }
+  ]
+}

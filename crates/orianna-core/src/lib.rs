@@ -9,8 +9,8 @@ pub mod storage;
 pub use error::{CoreError, CoreResult};
 pub use models::{
     parse_sgp_game_summary, parse_sgp_timeline, DbStats, IngestStats, MatchBundle, MatchFullDetail,
-    MatchListFilter, MatchListPage, MatchRecord, ParticipantRecord, SquadSynergyRow, TeamRecord,
-    TimelineSummary,
+    MatchListFilter, MatchListPage, MatchRecord, ParticipantRecord, PlayerCacheRow,
+    SquadSynergyRow, TeamRecord, TimelineSummary, WeeklyPlayerSummary,
 };
 pub use plugin_compiler::{
     compile_plugin_sql, compile_safe_expression, validate_plugin_config, GlobalFilters,

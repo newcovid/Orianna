@@ -1,0 +1,41 @@
+# Standalone community self-hosting Docker Compose (`docker compose -f deploy/compose.selfhost.yaml up -d --build`)
+services:
+  orianna-hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.debian
+    container_name: orianna-hub
+    restart: unless-stopped
+    user: "10001:10001"
+    ports:
+      - "127.0.0.1:3850:3850"
+    environment:
+      TZ: Asia/Shanghai
+      SQLITE_TMPDIR: /tmp
+      ORIANNA_HOST: 0.0.0.0
+      ORIANNA_PORT: "3850"
+      ORIANNA_DATA_DIR: /data
+      ORIANNA_WEB_DIR: /opt/orianna/web
+      ORIANNA_REGISTRATION_MODE: ${ORIANNA_REGISTRATION_MODE:-invite}
+      ORIANNA_COOKIE_SECURE: ${ORIANNA_COOKIE_SECURE:-false}
+      ORIANNA_PUBLIC_BASE_URL: ${ORIANNA_PUBLIC_BASE_URL:-http://localhost:3850}
+      RUST_LOG: orianna_hub=info
+    volumes:
+      - orianna_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/orianna-hub", "healthcheck", "--url", "http://127.0.0.1:3850/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  orianna_data:

@@ -2,7 +2,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import type { PluginConfig } from '../core/plugins/types';
-import { dataProvider } from '../core/providers';
+import { dataProvider, type HubApiClient } from '../core/providers';
 
 export type ExtendedPluginConfig = PluginConfig & { isCustom?: boolean };
 
@@ -144,6 +144,41 @@ export const usePluginStore = defineStore('plugins', () => {
         return allPlugins.value.filter((p) => activePluginIds.value.includes(p.manifest.id));
     });
 
+    const syncFromCloud = async (client: HubApiClient): Promise<number> => {
+        const cloudPlugins = await client.listCloudPlugins();
+        let merged = 0;
+        for (const item of cloudPlugins) {
+            if (!item.config?.manifest?.id) continue;
+            const cfg: ExtendedPluginConfig = { ...item.config, isCustom: true };
+            const idx = allPlugins.value.findIndex((p) => p.manifest.id === cfg.manifest.id);
+            if (idx > -1) {
+                allPlugins.value[idx] = cfg;
+            } else {
+                allPlugins.value.push(cfg);
+            }
+            if (!activePluginIds.value.includes(cfg.manifest.id)) {
+                activePluginIds.value.push(cfg.manifest.id);
+            }
+            merged++;
+        }
+        if (merged > 0) {
+            saveCustomPlugins();
+            localStorage.setItem('orianna_active_plugins', JSON.stringify(activePluginIds.value));
+        }
+        return merged;
+    };
+
+    const pushCustomPluginsToCloud = async (client: HubApiClient, isPublic = false): Promise<number> => {
+        const customs = allPlugins.value.filter((p) => p.isCustom);
+        let pushed = 0;
+        for (const cp of customs) {
+            const { isCustom: _, ...clean } = cp;
+            await client.saveCloudPlugin(clean, isPublic);
+            pushed++;
+        }
+        return pushed;
+    };
+
     return {
         allPlugins,
         activePluginIds,
@@ -155,5 +190,7 @@ export const usePluginStore = defineStore('plugins', () => {
         saveEditedPlugin,
         togglePlugin,
         deleteCustomPlugin,
+        syncFromCloud,
+        pushCustomPluginsToCloud,
     };
 });

@@ -481,10 +481,14 @@ const handleNextPage = async () => {
   const requiredMatches = currentPage.value * pageSize.value;
 
   if (totalLocalMatches.value < requiredMatches && !serverExhausted.value) {
-    isPageLoading.value = true;
-    const isExhausted = await userStore.fetchDeepGames(requiredMatches);
-    if (isExhausted) serverExhausted.value = true;
-    isPageLoading.value = false;
+    if (userStore.isHubMode) {
+      serverExhausted.value = true;
+    } else {
+      isPageLoading.value = true;
+      const isExhausted = await userStore.fetchDeepGames(requiredMatches);
+      if (isExhausted) serverExhausted.value = true;
+      isPageLoading.value = false;
+    }
   }
 
   await fetchLocalPage();
@@ -525,7 +529,7 @@ const toggleExpand = async (index: number, match: any) => {
 };
 
 const handleFetchTimeline = async (match: any) => {
-  if (isTimelineLoading.value) return;
+  if (isTimelineLoading.value || userStore.isHubMode) return;
   isTimelineLoading.value = true;
   try {
     const ok = await syncService.syncMatchTimeline(match.platform_id, match.game_id);

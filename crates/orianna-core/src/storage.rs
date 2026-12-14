@@ -12,7 +12,8 @@ use crate::error::{CoreError, CoreResult};
 use crate::metrics::{SqlColumnType, META_COLUMNS, STAT_COLUMNS};
 use crate::models::{
     DbStats, IngestStats, MatchBundle, MatchFullDetail, MatchListFilter, MatchListPage,
-    MatchRecord, ParticipantRecord, SquadSynergyRow, TeamRecord, TimelineSummary,
+    MatchRecord, ParticipantRecord, PlayerCacheRow, SquadSynergyRow, TeamRecord, TimelineSummary,
+    WeeklyPlayerSummary,
 };
 use crate::plugin_compiler::{
     compile_plugin_sql, GlobalFilters, MatchResultFilter, PlayerDataset, PlayerQueryInput,
@@ -578,6 +579,151 @@ impl OriannaDb {
             total_timelines: total_timelines.max(0) as u64,
             total_players: total_players.max(0) as u64,
         })
+    }
+
+    pub fn find_player_by_riot_id(
+        &self,
+        game_name: &str,
+        tag_line: Option<&str>,
+    ) -> CoreResult<Option<PlayerCacheRow>> {
+        let conn = self.lock()?;
+        let name = game_name.trim();
+        let tag = tag_line.map(|t| t.trim().trim_start_matches('#')).filter(|t| !t.is_empty());
+
+        let row = if let Some(tl) = tag {
+            conn.query_row(
+                "SELECT puuid, platform_id, game_name, tag_line, profile_icon_id, summoner_level, last_seen_at
+                 FROM players
+                 WHERE LOWER(game_name) = LOWER(?1) AND LOWER(tag_line) = LOWER(?2)
+                 ORDER BY last_seen_at DESC LIMIT 1",
+                params![name, tl],
+                |r| {
+                    Ok(PlayerCacheRow {
+                        puuid: r.get(0)?,
+                        platform_id: r.get(1)?,
+                        game_name: r.get(2)?,
+                        tag_line: r.get(3)?,
+                        profile_icon_id: r.get(4)?,
+                        summoner_level: r.get(5)?,
+                        last_seen_at: r.get(6)?,
+                    })
+                },
+            )
+            .optional()?
+        } else {
+            conn.query_row(
+                "SELECT puuid, platform_id, game_name, tag_line, profile_icon_id, summoner_level, last_seen_at
+                 FROM players
+                 WHERE LOWER(game_name) = LOWER(?1)
+                 ORDER BY last_seen_at DESC LIMIT 1",
+                params![name],
+                |r| {
+                    Ok(PlayerCacheRow {
+                        puuid: r.get(0)?,
+                        platform_id: r.get(1)?,
+                        game_name: r.get(2)?,
+                        tag_line: r.get(3)?,
+                        profile_icon_id: r.get(4)?,
+                        summoner_level: r.get(5)?,
+                        last_seen_at: r.get(6)?,
+                    })
+                },
+            )
+            .optional()?
+        };
+        Ok(row)
+    }
+
+    pub fn list_players(&self, limit: u32) -> CoreResult<Vec<PlayerCacheRow>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT puuid, platform_id, game_name, tag_line, profile_icon_id, summoner_level, last_seen_at
+             FROM players
+             WHERE game_name != ''
+             ORDER BY last_seen_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 500) as i64], |r| {
+            Ok(PlayerCacheRow {
+                puuid: r.get(0)?,
+                platform_id: r.get(1)?,
+                game_name: r.get(2)?,
+                tag_line: r.get(3)?,
+                profile_icon_id: r.get(4)?,
+                summoner_level: r.get(5)?,
+                last_seen_at: r.get(6)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_group_weekly_stats(
+        &self,
+        puuids: &[String],
+        since_ms: i64,
+    ) -> CoreResult<Vec<WeeklyPlayerSummary>> {
+        if puuids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let mut bind_vals: Vec<SqlValue> = vec![SqlValue::Integer(since_ms)];
+        let mut ph = Vec::with_capacity(puuids.len());
+        for p in puuids {
+            bind_vals.push(SqlValue::Text(p.clone()));
+            ph.push(format!("?{}", bind_vals.len()));
+        }
+        let sql = format!(
+            "SELECT
+                mp.puuid,
+                COALESCE(NULLIF(pl.game_name, ''), NULLIF(mp.riot_id_game_name, ''), mp.summoner_name) AS game_name,
+                COALESCE(NULLIF(pl.tag_line, ''), mp.riot_id_tagline) AS tag_line,
+                COUNT(*) AS games,
+                SUM(CASE WHEN mp.win = 1 THEN 1 ELSE 0 END) AS wins,
+                AVG(mp.calc_kda) AS avg_kda,
+                AVG(mp.kills) AS avg_kills,
+                AVG(mp.deaths) AS avg_deaths,
+                AVG(mp.assists) AS avg_assists,
+                AVG(mp.total_damage_dealt_to_champions) AS avg_damage,
+                AVG(mp.vision_score) AS avg_vision,
+                SUM(mp.deaths) AS total_deaths,
+                SUM(mp.penta_kills) AS total_penta
+             FROM match_participants mp
+             LEFT JOIN players pl ON pl.puuid = mp.puuid
+             WHERE mp.game_creation >= ?1 AND mp.puuid IN ({})
+             GROUP BY mp.puuid
+             ORDER BY games DESC, avg_kda DESC",
+            ph.join(", ")
+        );
+        let refs: Vec<&dyn ToSql> = bind_vals.iter().map(|v| v as &dyn ToSql).collect();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(refs.as_slice(), |r| {
+            let games: i64 = r.get(3)?;
+            let wins: i64 = r.get(4)?;
+            Ok(WeeklyPlayerSummary {
+                puuid: r.get(0)?,
+                game_name: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                tag_line: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                games: games.max(0) as u64,
+                wins: wins.max(0) as u64,
+                win_rate: if games > 0 { wins as f64 / games as f64 } else { 0.0 },
+                avg_kda: r.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+                avg_kills: r.get::<_, Option<f64>>(6)?.unwrap_or(0.0),
+                avg_deaths: r.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
+                avg_assists: r.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
+                avg_damage: r.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
+                avg_vision: r.get::<_, Option<f64>>(10)?.unwrap_or(0.0),
+                total_deaths: r.get::<_, Option<i64>>(11)?.unwrap_or(0),
+                total_penta: r.get::<_, Option<i64>>(12)?.unwrap_or(0),
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
     }
 
     pub fn vacuum(&self) -> CoreResult<()> {

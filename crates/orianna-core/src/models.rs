@@ -215,6 +215,37 @@ pub struct DbStats {
     pub total_players: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerCacheRow {
+    pub puuid: String,
+    pub platform_id: String,
+    pub game_name: String,
+    pub tag_line: String,
+    pub profile_icon_id: i64,
+    pub summoner_level: i64,
+    pub last_seen_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeeklyPlayerSummary {
+    pub puuid: String,
+    pub game_name: String,
+    pub tag_line: String,
+    pub games: u64,
+    pub wins: u64,
+    pub win_rate: f64,
+    pub avg_kda: f64,
+    pub avg_kills: f64,
+    pub avg_deaths: f64,
+    pub avg_assists: f64,
+    pub avg_damage: f64,
+    pub avg_vision: f64,
+    pub total_deaths: i64,
+    pub total_penta: i64,
+}
+
 fn as_i64(val: Option<&Value>) -> i64 {
     match val {
         Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),

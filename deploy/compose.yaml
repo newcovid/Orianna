@@ -1,0 +1,49 @@
+# Production hardened Docker Compose for mchaut.top (/srv/stack/orianna/compose.yaml)
+# Aligned with /srv/stack/wayn/compose.yaml conventions.
+services:
+  orianna-hub:
+    image: local/orianna-hub:2.0.0-alpha.1
+    pull_policy: never
+    container_name: orianna-hub
+    restart: unless-stopped
+    user: "10001:10001"
+    environment:
+      TZ: Asia/Shanghai
+      SQLITE_TMPDIR: /tmp
+      ORIANNA_HOST: 0.0.0.0
+      ORIANNA_PORT: "3850"
+      ORIANNA_DATA_DIR: /data
+      ORIANNA_WEB_DIR: /opt/orianna/web
+      ORIANNA_REGISTRATION_MODE: invite
+      ORIANNA_MAX_USERS: "32"
+      ORIANNA_COOKIE_SECURE: "true"
+      ORIANNA_PUBLIC_BASE_URL: https://orianna.mchaut.top
+      ORIANNA_SQUAD_DEBOUNCE_SECS: "45"
+      RUST_LOG: orianna_hub=info
+    volumes:
+      - /srv/data/orianna:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
+    cpus: 0.5
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/orianna-hub", "healthcheck", "--url", "http://127.0.0.1:3850/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - web
+      - bots
+
+networks:
+  web:
+    external: true
+  bots:
+    external: true

@@ -1,0 +1,37 @@
+{
+  "hub_url": {
+    "description": "Orianna Hub 内部或公网访问地址（同宿主机 bots 网络推荐 http://orianna-hub:3850）",
+    "type": "string",
+    "default": "http://orianna-hub:3850"
+  },
+  "bot_token": {
+    "description": "Orianna Hub 签发的 Bot Token（通过 orianna-hub admin create-bot-token 生成）",
+    "type": "string",
+    "default": ""
+  },
+  "public_base_url": {
+    "description": "分享链接对外公网域名",
+    "type": "string",
+    "default": "https://orianna.mchaut.top"
+  },
+  "official_group_openid": {
+    "description": "允许使用本插件的 QQ 官方群 OpenID（支持单个或多个逗号分隔）",
+    "type": "string",
+    "default": ""
+  },
+  "poll_interval_seconds": {
+    "description": "轮询车队对局合并播报队列的间隔秒数",
+    "type": "int",
+    "default": 30
+  },
+  "weekly_digest_hour": {
+    "description": "每周日发送群内周报的小时（Asia/Shanghai 0-23）",
+    "type": "int",
+    "default": 22
+  },
+  "card_render_timeout": {
+    "description": "Bento 图卡渲染超时秒数",
+    "type": "float",
+    "default": 6.0
+  }
+}

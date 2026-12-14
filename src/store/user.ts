@@ -3,7 +3,14 @@ import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { matchIngestor } from '../core/ingestors';
 import { syncService } from '../core/services/sync';
-import { dataProvider, type DbStats, type SquadSynergyRow } from '../core/providers';
+import {
+    dataProvider,
+    getHubProvider,
+    type DbStats,
+    type HubPlayerBinding,
+    type HubUserSummary,
+    type SquadSynergyRow,
+} from '../core/providers';
 
 export interface AppPlayer {
     puuid: string;
@@ -20,7 +27,10 @@ const VIEW_PLAYER_STORAGE_KEY = 'orianna_current_view_player';
 const COMPARE_POOL_STORAGE_KEY = 'orianna_compare_pool';
 
 export const useUserStore = defineStore('user', () => {
+    const isHubMode = computed(() => dataProvider.mode === 'hub-http');
     const isLcuConnected = ref(false);
+    const hubUser = ref<HubUserSummary | null>(null);
+    const hubBindings = ref<HubPlayerBinding[]>([]);
 
     const activeTasks = ref(0);
     const isSyncing = ref(false);
@@ -86,6 +96,10 @@ export const useUserStore = defineStore('user', () => {
     );
 
     const initConnection = async () => {
+        if (isHubMode.value) {
+            await initHubPortal();
+            return;
+        }
         try {
             const ctx = await matchIngestor.connect();
             isLcuConnected.value = true;
@@ -117,7 +131,81 @@ export const useUserStore = defineStore('user', () => {
         }
     };
 
+    const initHubPortal = async () => {
+        const hub = getHubProvider();
+        if (!hub) return;
+        try {
+            const status = await hub.refreshAuthStatus();
+            hubUser.value = status.user;
+            if (!status.authenticated) return;
+
+            const me = await hub.client.getMe();
+            hubUser.value = me.user;
+            hubBindings.value = me.bindings;
+            await refreshHubPlayers();
+        } catch (err) {
+            console.warn('[Orianna Hub] 初始化云端门户会话失败:', err);
+        }
+    };
+
+    const refreshHubPlayers = async () => {
+        const hub = getHubProvider();
+        if (!hub) return;
+        incrementTask();
+        try {
+            const rows = await hub.client.listPlayers();
+            const boundPuuids = new Set(hubBindings.value.map((b) => b.puuid));
+            const mapped: AppPlayer[] = rows.map((r) => ({
+                puuid: r.puuid,
+                gameName: r.gameName || r.puuid.slice(0, 8),
+                tagLine: r.tagLine || '',
+                profileIconId: r.profileIconId || 0,
+                summonerLevel: r.summonerLevel || undefined,
+                isLocal: boundPuuids.has(r.puuid),
+                availability: boundPuuids.has(r.puuid) ? 'chat' : 'offline',
+                sgpServerId: r.platformId || undefined,
+            }));
+
+            friendsList.value = mapped;
+            const preferred = mapped.find((p) => p.isLocal) || mapped[0] || null;
+            localPlayer.value = preferred;
+
+            if (!currentViewPlayer.value || !mapped.some((p) => p.puuid === currentViewPlayer.value?.puuid)) {
+                currentViewPlayer.value = preferred;
+            }
+            dataVersion.value++;
+        } catch (err) {
+            console.error('[Orianna Hub] 加载云端玩家列表失败:', err);
+        } finally {
+            decrementTask();
+        }
+    };
+
+    const logoutHub = async () => {
+        const hub = getHubProvider();
+        if (!hub) return;
+        try {
+            await hub.client.logout();
+        } catch {
+            // Ignore
+        }
+        hub.lastAuthStatus = {
+            registrationMode: hub.lastAuthStatus?.registrationMode ?? 'invite',
+            authenticated: false,
+            user: null,
+            publicBaseUrl: hub.lastAuthStatus?.publicBaseUrl ?? '',
+        };
+        hubUser.value = null;
+        hubBindings.value = [];
+        localPlayer.value = null;
+        friendsList.value = [];
+    };
+
     const fetchFriends = async () => {
+        if (isHubMode.value) {
+            await refreshHubPlayers();
+            return;
+        }
         if (!isLcuConnected.value) return;
         try {
             const rawFriends = await matchIngestor.getFriends();
@@ -286,6 +374,10 @@ export const useUserStore = defineStore('user', () => {
     };
 
     const smartSync = async (force = false, targetPuuid?: string) => {
+        if (isHubMode.value) {
+            if (force) await refreshHubPlayers();
+            return;
+        }
         const puuidToSync = targetPuuid || currentViewPlayer.value?.puuid;
         if (!puuidToSync || !dataProvider.isReady || !isLcuConnected.value) return;
         if (syncingPlayers.has(puuidToSync)) return;
@@ -514,6 +606,9 @@ export const useUserStore = defineStore('user', () => {
     };
 
     return {
+        isHubMode,
+        hubUser,
+        hubBindings,
         isLcuConnected,
         isSyncing,
         dataVersion,
@@ -523,6 +618,9 @@ export const useUserStore = defineStore('user', () => {
         friendsList,
         isInComparePool,
         initConnection,
+        initHubPortal,
+        refreshHubPlayers,
+        logoutHub,
         fetchFriends,
         setViewPlayer,
         toggleComparePlayer,

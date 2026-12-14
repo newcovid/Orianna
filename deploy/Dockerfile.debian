@@ -1,0 +1,88 @@
+# syntax=docker/dockerfile:1.7
+ARG NODE_IMAGE=node:24-slim
+ARG RUST_IMAGE=rust:1.93-bookworm
+ARG RUNTIME_IMAGE=debian:bookworm-slim
+
+# ------------------------------------------------------------------
+# Stage 1: Build unified Vue 3 Web Portal & /s/:token Share SPA
+# ------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS web-builder
+ARG NPM_REGISTRY=
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN if [ -n "${NPM_REGISTRY}" ]; then npm config set registry "${NPM_REGISTRY}"; fi \
+    && npm ci --no-audit --no-fund
+
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
+RUN npm run build
+
+# ------------------------------------------------------------------
+# Stage 2: Build Rust `orianna-hub` (+ shared `orianna-core`)
+# ------------------------------------------------------------------
+FROM ${RUST_IMAGE} AS rust-builder
+ARG APT_MIRROR=
+ARG CARGO_CRATES_MIRROR=
+ARG CARGO_BUILD_JOBS=2
+WORKDIR /app
+
+RUN if [ -n "${APT_MIRROR}" ]; then \
+      sed -i "s|http://deb.debian.org|${APT_MIRROR}|g; s|https://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; \
+      sed -i "s|http://deb.debian.org|${APT_MIRROR}|g; s|https://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list 2>/dev/null || true; \
+    fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev perl make \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN if [ -n "${CARGO_CRATES_MIRROR}" ]; then \
+      mkdir -p /usr/local/cargo && \
+      printf '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "%s"\n' "${CARGO_CRATES_MIRROR}" > /usr/local/cargo/config.toml; \
+    fi
+
+COPY Cargo.toml ./
+COPY crates ./crates
+COPY src/assets/league-servers.json ./src/assets/league-servers.json
+
+# Strip desktop Tauri member so headless server builds never pull GTK/WebKit crates.
+RUN sed -i '/"src-tauri"/d' Cargo.toml \
+    && CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS}" cargo build --release -p orianna-hub
+
+# ------------------------------------------------------------------
+# Stage 3: Minimal non-root runtime (10001:10001, read-only friendly)
+# ------------------------------------------------------------------
+FROM ${RUNTIME_IMAGE} AS runtime
+ARG APT_MIRROR=
+
+RUN if [ -n "${APT_MIRROR}" ]; then \
+      sed -i "s|http://deb.debian.org|${APT_MIRROR}|g; s|https://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; \
+      sed -i "s|http://deb.debian.org|${APT_MIRROR}|g; s|https://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list 2>/dev/null || true; \
+    fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 10001 orianna \
+    && useradd -u 10001 -g 10001 -d /opt/orianna -s /usr/sbin/nologin orianna \
+    && mkdir -p /data /opt/orianna/web \
+    && chown -R 10001:10001 /data /opt/orianna
+
+COPY --from=rust-builder /app/target/release/orianna-hub /usr/local/bin/orianna-hub
+COPY --from=web-builder /app/dist /opt/orianna/web
+RUN chown -R 10001:10001 /opt/orianna/web
+
+ENV TZ=Asia/Shanghai \
+    SQLITE_TMPDIR=/tmp \
+    ORIANNA_HOST=0.0.0.0 \
+    ORIANNA_PORT=3850 \
+    ORIANNA_DATA_DIR=/data \
+    ORIANNA_WEB_DIR=/opt/orianna/web \
+    ORIANNA_REGISTRATION_MODE=invite \
+    ORIANNA_COOKIE_SECURE=true \
+    RUST_LOG=orianna_hub=info
+
+USER 10001:10001
+WORKDIR /opt/orianna
+EXPOSE 3850
+
+ENTRYPOINT ["/usr/local/bin/orianna-hub"]
+CMD ["serve"]
