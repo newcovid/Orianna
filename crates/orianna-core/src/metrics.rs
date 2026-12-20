@@ -1,5 +1,6 @@
 //! Single source of truth for Orianna's match schema, metric whitelist, and SQL types.
 
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -18,6 +19,15 @@ impl SqlColumnType {
             SqlColumnType::Real => "REAL DEFAULT 0",
             SqlColumnType::Boolean => "INTEGER DEFAULT 0",
             SqlColumnType::Text => "TEXT DEFAULT ''",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SqlColumnType::Integer => "integer",
+            SqlColumnType::Real => "real",
+            SqlColumnType::Boolean => "boolean",
+            SqlColumnType::Text => "text",
         }
     }
 }
@@ -353,6 +363,480 @@ pub fn stat_column_type(name: &str) -> Option<SqlColumnType> {
     STAT_COLUMNS.iter().find(|c| c.name == name).map(|c| c.col_type)
 }
 
+pub fn stat_category(name: &str) -> &'static str {
+    if name.ends_with("_pings") {
+        return "pings";
+    }
+    if name.contains("vision") || name.contains("ward") {
+        return "vision";
+    }
+    if name.contains("spell")
+        || name.contains("summoner")
+        || name == "ability_uses"
+        || name.contains("skillshot")
+        || name.contains("skill_shot")
+        || name == "snowballs_hit"
+        || name == "blast_cone_opposite_opponent_count"
+        || name == "quick_cleanse"
+    {
+        return "skills";
+    }
+    if name.contains("shield")
+        || name.contains("heal")
+        || name.contains("cc_")
+        || name.contains("ccing")
+        || name.contains("immobilize")
+        || name == "knock_enemy_into_team_and_kill"
+        || name == "complete_support_quest_in_time"
+    {
+        return "support_cc";
+    }
+    if name.contains("turret")
+        || name.contains("tower")
+        || name.contains("inhibitor")
+        || name.contains("nexus")
+        || name.contains("objective")
+        || name.contains("baron")
+        || name.contains("dragon")
+        || name.contains("herald")
+        || name.contains("epic_monster")
+        || name.contains("void_monster")
+        || name.contains("jungle_monster")
+        || name.contains("scuttle_crab")
+        || name.contains("buff")
+        || name.contains("crab")
+        || name.contains("jungle_cs")
+        || name == "more_enemy_jungle_than_opponent"
+    {
+        return "objectives";
+    }
+    if name.contains("gold")
+        || name.contains("minion")
+        || name.contains("cs_")
+        || name.contains("laning_phase")
+        || name.contains("purchased")
+    {
+        return "economy";
+    }
+    if name.contains("damage") {
+        return "damage";
+    }
+    if name == "kills"
+        || name == "deaths"
+        || name == "assists"
+        || name.contains("kill")
+        || name.contains("kda")
+        || name.contains("takedown")
+        || name.contains("ace")
+        || name.contains("first_blood")
+        || name.contains("survived")
+        || name == "save_ally_from_death"
+        || name == "longest_time_spent_living"
+        || name == "largest_critical_strike"
+        || name == "assist_12_streak_count"
+        || name == "legendary_count"
+        || name == "deaths_by_enemy_champs"
+    {
+        return "combat";
+    }
+    "misc"
+}
+
+const CORE_STAT_FIELDS: &[&str] = &[
+    "kills",
+    "deaths",
+    "assists",
+    "kda",
+    "calc_kda",
+    "kill_participation_rate",
+    "solo_kills",
+    "penta_kills",
+    "first_blood_kill",
+    "total_damage_dealt_to_champions",
+    "damage_per_minute",
+    "calc_damage_to_champs_per_minute",
+    "team_damage_percentage",
+    "damage_gold_efficiency",
+    "total_damage_taken",
+    "damage_taken_on_team_percentage",
+    "damage_self_mitigated",
+    "total_damage_shielded_on_teammates",
+    "total_heal",
+    "total_heals_on_teammates",
+    "effective_heal_and_shielding",
+    "time_ccing_others",
+    "calc_cc_time_per_minute",
+    "vision_score",
+    "vision_score_per_minute",
+    "wards_placed",
+    "wards_killed",
+    "control_wards_placed",
+    "gold_earned",
+    "gold_per_minute",
+    "total_minions_killed",
+    "calc_cs_per_minute",
+    "turret_takedowns",
+    "turret_plates_taken",
+    "damage_dealt_to_objectives",
+    "dragon_takedowns",
+    "baron_takedowns",
+    "spell1_casts",
+    "spell2_casts",
+    "spell3_casts",
+    "spell4_casts",
+    "enemy_missing_pings",
+    "total_time_spent_dead",
+];
+
+struct MetaColDesc {
+    field: &'static str,
+    col_type: &'static str,
+    label: &'static str,
+    entities: &'static [&'static str],
+}
+
+const METADATA_DESCRIPTORS: &[MetaColDesc] = &[
+    MetaColDesc {
+        field: "game_creation",
+        col_type: "integer",
+        label: "对局时间戳(ms)",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    MetaColDesc {
+        field: "game_duration",
+        col_type: "integer",
+        label: "对局时长(秒)",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "queue_id",
+        col_type: "integer",
+        label: "匹配队列ID (420单双排/440灵活/450大乱斗/2400海克斯乱斗/1700斗魂)",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    MetaColDesc {
+        field: "champion_id",
+        col_type: "integer",
+        label: "英雄ID (如 157=亚索, 61=发条)",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    MetaColDesc {
+        field: "position",
+        col_type: "text",
+        label: "分路 (TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY)",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    MetaColDesc {
+        field: "win",
+        col_type: "boolean",
+        label: "是否获胜 (1=胜, 0=负；AVG(win)*100 即胜率)",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    MetaColDesc {
+        field: "team_id",
+        col_type: "integer",
+        label: "阵营ID (100蓝方/200红方)",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "platform_id",
+        col_type: "text",
+        label: "大区标识",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "game_id",
+        col_type: "integer",
+        label: "对局ID (可用 aggregate: count 统计场次)",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item_id",
+        col_type: "integer",
+        label: "装备ID (仅 match_items 实体可用)",
+        entities: &["match_items"],
+    },
+    MetaColDesc {
+        field: "augment_id",
+        col_type: "integer",
+        label: "强化符文ID (仅 match_augments 实体可用)",
+        entities: &["match_augments"],
+    },
+];
+
+fn expand_search_terms(raw: &str) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for part in raw.split(|c: char| c.is_whitespace() || c == ',' || c == '，' || c == '、') {
+        let t = part.trim().to_ascii_lowercase();
+        if t.is_empty() {
+            continue;
+        }
+        terms.push(t.clone());
+        let extras: &[&str] = match t.as_str() {
+            "金钱" | "钱" | "经济" | "打钱" => &["金币", "gold", "补刀", "cs"],
+            "胜率" | "输赢" | "胜利" => &["win", "获胜"],
+            "眼" | "视野" | "插眼" | "排眼" | "真眼" | "假眼" => {
+                &["眼", "守卫", "视野", "ward", "vision"]
+            }
+            "伤害" | "输出" | "打伤害" => &["伤害", "伤转", "damage"],
+            "承伤" | "坦度" | "抗伤" => &["承受", "缓和", "taken", "mitigated"],
+            "护盾" | "盾" => &["护盾", "shield"],
+            "治疗" | "回血" | "奶量" => &["治疗", "heal"],
+            "控制" | "控" => &["控制", "定身", "cc", "immobiliz"],
+            "亚索" => &["spell3_casts", "e技能", "champion_id", "deaths", "kills"],
+            "e技能" | "踏前斩" => &["spell3_casts", "e技能"],
+            "q技能" => &["spell1_casts", "q技能"],
+            "w技能" => &["spell2_casts", "w技能"],
+            "r技能" | "大招" => &["spell4_casts", "r技能"],
+            "补刀" | "发育" => &["补刀", "minions", "cs", "gold"],
+            "推塔" | "拆塔" | "塔" => &["防御塔", "塔皮", "turret", "tower"],
+            "大小龙" | "大龙" | "小龙" | "野怪" | "打野" => {
+                &["大龙", "小龙", "先锋", "野怪", "baron", "dragon", "herald", "jungle"]
+            }
+            "信号" | "问号" => &["信号", "pings"],
+            "参团" | "参团率" => &["击杀参与", "kill_participation"],
+            "死亡" | "阵亡" | "送" => &["死亡", "deaths", "dead"],
+            _ => &[],
+        };
+        for e in extras {
+            terms.push((*e).to_string());
+        }
+    }
+    terms
+}
+
+/// Export Orianna's metric schema, entities, AST expression rules, and canonical `PluginConfig`
+/// examples so LLM tools (`lol_metrics_schema`) can inspect all 215 fields without guessing.
+pub fn describe_schema(
+    keyword: Option<&str>,
+    entity: Option<&str>,
+    include_all: bool,
+) -> Value {
+    let raw_kw = keyword.unwrap_or("").trim();
+    let entity_norm = entity
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let entity_ref = entity_norm.as_deref();
+
+    let want_all = include_all || raw_kw == "*";
+    let search_terms = if raw_kw.is_empty() || raw_kw == "*" {
+        Vec::new()
+    } else {
+        expand_search_terms(raw_kw)
+    };
+
+    let entities = json!([
+        {
+            "name": "match_games",
+            "description": "单场对局玩家全量表现表（默认实体，支持基础元数据及全部 215 项 gameplay 指标）",
+            "columns": [
+                "platform_id", "game_id", "game_creation", "game_duration",
+                "queue_id", "champion_id", "position", "win", "team_id",
+                "...(+215 statColumns)"
+            ]
+        },
+        {
+            "name": "match_items",
+            "description": "逆透视装备表（每局 item0~item6 展开为多行，仅支持列出的字段，不含 215 项对局统计指标）",
+            "extraColumns": ["item_id"],
+            "columns": MATCH_ITEMS_COLUMNS
+        },
+        {
+            "name": "match_augments",
+            "description": "逆透视强化符文表（斗魂竞技场 / 海克斯大乱斗，仅支持列出的字段，不含 215 项对局统计指标）",
+            "extraColumns": ["augment_id"],
+            "columns": MATCH_AUGMENTS_COLUMNS
+        }
+    ]);
+
+    let metadata_columns: Vec<Value> = METADATA_DESCRIPTORS
+        .iter()
+        .filter(|m| match entity_ref {
+            Some(ent) if ent == "match_items" || ent == "match_augments" || ent == "match_games" => {
+                m.entities.contains(&ent)
+            }
+            _ => true,
+        })
+        .filter(|m| {
+            if search_terms.is_empty() {
+                return true;
+            }
+            let f_low = m.field.to_ascii_lowercase();
+            let l_low = m.label.to_lowercase();
+            search_terms
+                .iter()
+                .any(|t| f_low.contains(t) || l_low.contains(t))
+        })
+        .map(|m| {
+            json!({
+                "field": m.field,
+                "type": m.col_type,
+                "label": m.label,
+            })
+        })
+        .collect();
+
+    let entity_has_stats = !matches!(entity_ref, Some("match_items") | Some("match_augments"));
+
+    let (stat_columns, truncated): (Vec<Value>, bool) = if !entity_has_stats {
+        (Vec::new(), false)
+    } else if !search_terms.is_empty() {
+        let matched: Vec<Value> = STAT_COLUMNS
+            .iter()
+            .filter(|def| {
+                let name_low = def.name.to_ascii_lowercase();
+                let label_low = def.label_zh.to_lowercase();
+                let cat_low = stat_category(def.name);
+                search_terms
+                    .iter()
+                    .any(|t| name_low.contains(t) || label_low.contains(t) || cat_low == t)
+            })
+            .map(|def| {
+                json!({
+                    "field": def.name,
+                    "label": def.label_zh,
+                    "category": stat_category(def.name),
+                    "type": def.col_type.as_str(),
+                })
+            })
+            .collect();
+        (matched, false)
+    } else if want_all {
+        let all_cols: Vec<Value> = STAT_COLUMNS
+            .iter()
+            .map(|def| {
+                json!({
+                    "field": def.name,
+                    "label": def.label_zh,
+                    "category": stat_category(def.name),
+                    "type": def.col_type.as_str(),
+                })
+            })
+            .collect();
+        (all_cols, false)
+    } else {
+        let core_set: HashSet<&str> = CORE_STAT_FIELDS.iter().copied().collect();
+        let core_cols: Vec<Value> = STAT_COLUMNS
+            .iter()
+            .filter(|def| core_set.contains(def.name))
+            .map(|def| {
+                json!({
+                    "field": def.name,
+                    "label": def.label_zh,
+                    "category": stat_category(def.name),
+                    "type": def.col_type.as_str(),
+                })
+            })
+            .collect();
+        (core_cols, true)
+    };
+
+    let hint = if !entity_has_stats {
+        format!(
+            "实体 '{}' 仅支持 columns 中列出的基础维度与展开字段（不可直接引用 match_games 的 215 项指标）。",
+            entity_ref.unwrap_or("")
+        )
+    } else if truncated {
+        format!(
+            "当前返回 {} 项高频核心指标（总计 {} 项）。传入 q=<中英文关键词>（如 视野/伤害/E技能/金钱/护盾/spell3/calc_）可精确检索，或传 all=true / q=* 获取全部 215 项。",
+            stat_columns.len(),
+            STAT_COLUMNS.len()
+        )
+    } else if !search_terms.is_empty() && stat_columns.is_empty() && metadata_columns.is_empty() {
+        "未匹配到对应字段，可换更简短的中英文词根重试，或传 all=true 浏览全部 215 项指标。".to_string()
+    } else {
+        format!(
+            "已返回 {} 项统计指标（共 {} 项）与 {} 项元数据字段。",
+            stat_columns.len(),
+            STAT_COLUMNS.len(),
+            metadata_columns.len()
+        )
+    };
+
+    let examples = json!([
+        {
+            "manifest": {
+                "id": "custom_recent_kda_dpm_trend",
+                "name": "近期 KDA 与分均伤害趋势",
+                "description": "按对局时间顺序追踪最近 20 场的 KDA 与分均对英雄伤害走势",
+                "version": "1.0.0",
+                "author": "XiaoLe AI"
+            },
+            "layout": { "grid": "col-span-2", "mount": ["dashboard"] },
+            "dataQuery": {
+                "entity": "match_games",
+                "filters": { "limit": 20 },
+                "metrics": [
+                    { "field": "calc_kda", "alias": "kda" },
+                    { "field": "calc_damage_to_champs_per_minute", "alias": "dpm" },
+                    { "field": "game_creation", "alias": "time" }
+                ],
+                "sortBy": { "field": "time", "direction": "ASC" }
+            },
+            "visualization": {
+                "type": "line",
+                "xAxis": { "field": "time", "format": "index" },
+                "series": [
+                    { "field": "kda", "name": "精确 KDA", "color": "#2C5FA8" },
+                    { "field": "dpm", "name": "分均伤害", "color": "#C84B31" }
+                ]
+            }
+        },
+        {
+            "manifest": {
+                "id": "custom_squad_damage_vision_compare",
+                "name": "群友输出与视野横向对比",
+                "description": "横向对比多位群友最近 20 场的场均对英雄伤害、视野得分与胜率",
+                "version": "1.0.0",
+                "author": "XiaoLe AI"
+            },
+            "layout": { "grid": "col-span-2", "mount": ["compare"] },
+            "dataQuery": {
+                "entity": "match_games",
+                "filters": { "limit": 20 },
+                "metrics": [
+                    { "field": "total_damage_dealt_to_champions", "aggregate": "avg", "alias": "avg_dmg" },
+                    { "field": "vision_score", "aggregate": "avg", "alias": "avg_vision" },
+                    { "expression": "ROUND(win * 100.0, 1)", "aggregate": "avg", "alias": "win_rate" }
+                ]
+            },
+            "visualization": {
+                "type": "bar",
+                "compareMode": "aggregate",
+                "series": [
+                    { "field": "avg_dmg", "name": "场均英雄伤害", "color": "#2C5FA8" },
+                    { "field": "avg_vision", "name": "场均视野得分", "color": "#2A7E5A" }
+                ]
+            }
+        }
+    ]);
+
+    json!({
+        "entities": entities,
+        "metadataColumns": metadata_columns,
+        "statColumns": stat_columns,
+        "totalStatColumns": STAT_COLUMNS.len(),
+        "matchedStatColumns": stat_columns.len(),
+        "truncated": truncated,
+        "query": raw_kw,
+        "entityFilter": entity_norm,
+        "hint": hint,
+        "aggregates": ["avg", "sum", "max", "min", "count"],
+        "vizTypes": ["line", "bar", "radar", "pie", "scatter", "stat-card", "list"],
+        "compareModes": ["overlay", "aggregate"],
+        "expressionRules": {
+            "operators": ["+", "-", "*", "/", "(", ")"],
+            "functions": ["MAX(a,b,...)", "MIN(a,b,...)", "ABS(x)", "ROUND(x[,d])", "IFNULL(a,b)", "CAST(x AS REAL|INTEGER)"],
+            "notes": [
+                "使用自定义 expression 时必须提供 alias（以字母/汉字/下划线开头，1~64 字符，禁止空格和标点）",
+                "禁止子查询、分号或白名单外函数/字段；胜率可用 expression: \"win * 100.0\" 配合 aggregate: \"avg\"",
+                "filters.limit 最大 2000，outputLimit 最大 500；filters 支持 matchResult(win|loss|all)、queueId、championId、position、itemId、augmentId"
+            ]
+        },
+        "examples": examples
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,5 +853,90 @@ mod tests {
                 def.name
             );
         }
+    }
+
+    #[test]
+    fn describe_schema_supports_default_all_entity_and_bilingual_keywords() {
+        // Default summary returns curated core metrics with totalStatColumns = 215
+        let def = describe_schema(None, None, false);
+        assert_eq!(def["totalStatColumns"], 215);
+        assert_eq!(def["truncated"], true);
+        let core_len = def["statColumns"].as_array().unwrap().len();
+        assert!(core_len >= 30 && core_len < 100);
+        assert_eq!(def["examples"].as_array().unwrap().len(), 2);
+
+        // Full dump via all=true or q="*"
+        let full = describe_schema(None, None, true);
+        assert_eq!(full["statColumns"].as_array().unwrap().len(), 215);
+        assert_eq!(full["truncated"], false);
+        let star = describe_schema(Some("*"), None, false);
+        assert_eq!(star["statColumns"].as_array().unwrap().len(), 215);
+
+        // Chinese keywords & synonyms
+        for (kw, expected_field) in [
+            ("眼", "wards_placed"),
+            ("视野", "vision_score"),
+            ("伤害", "total_damage_dealt_to_champions"),
+            ("亚索", "spell3_casts"),
+            ("E技能", "spell3_casts"),
+            ("金钱", "gold_earned"),
+            ("护盾", "total_damage_shielded_on_teammates"),
+            ("治疗", "total_heal"),
+            ("控制", "time_ccing_others"),
+        ] {
+            let res = describe_schema(Some(kw), None, false);
+            let fields: Vec<&str> = res["statColumns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|v| v["field"].as_str())
+                .collect();
+            assert!(
+                fields.contains(&expected_field),
+                "keyword '{}' should find '{}', got {:?}",
+                kw,
+                expected_field,
+                fields
+            );
+        }
+
+        // Win rate maps to metadataColumns `win`
+        let wr = describe_schema(Some("胜率"), None, false);
+        let meta_fields: Vec<&str> = wr["metadataColumns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["field"].as_str())
+            .collect();
+        assert!(meta_fields.contains(&"win"));
+
+        // English keywords
+        for (kw, expected_field) in [
+            ("spell3", "spell3_casts"),
+            ("vision", "vision_score"),
+            ("damage", "damage_per_minute"),
+            ("calc_", "calc_kda"),
+        ] {
+            let res = describe_schema(Some(kw), None, false);
+            let fields: Vec<&str> = res["statColumns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|v| v["field"].as_str())
+                .collect();
+            assert!(fields.contains(&expected_field), "English keyword '{}' missed '{}'", kw, expected_field);
+        }
+
+        // Entity filter for match_items hides match_games stat columns and keeps item_id
+        let items = describe_schema(None, Some("match_items"), true);
+        assert!(items["statColumns"].as_array().unwrap().is_empty());
+        let item_meta: Vec<&str> = items["metadataColumns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["field"].as_str())
+            .collect();
+        assert!(item_meta.contains(&"item_id"));
+        assert!(!item_meta.contains(&"augment_id"));
     }
 }

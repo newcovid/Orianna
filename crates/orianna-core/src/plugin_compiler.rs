@@ -167,7 +167,22 @@ pub struct GlobalFilters {
 
 impl GlobalFilters {
     pub fn is_empty(&self) -> bool {
-        self.queue_id.is_none() && self.position.is_none() && self.champion_id.is_none()
+        let has_queue = self
+            .queue_id
+            .as_ref()
+            .map(|v| v.iter().any(|&id| id > 0))
+            .unwrap_or(false);
+        let has_pos = self
+            .position
+            .as_ref()
+            .map(|v| v.iter().any(|s| !s.trim().is_empty()))
+            .unwrap_or(false);
+        let has_champ = self
+            .champion_id
+            .as_ref()
+            .map(|v| v.iter().any(|&id| id > 0))
+            .unwrap_or(false);
+        !has_queue && !has_pos && !has_champ
     }
 }
 
@@ -659,64 +674,77 @@ pub fn compile_plugin_sql(
         }
     }
 
-    // Apply either globalFilters (when active) or plugin-local filters.
-    if let Some(gf) = global_filters {
-        if let Some(qids) = &gf.queue_id {
-            let valid: Vec<i64> = qids.iter().copied().filter(|&v| v > 0).collect();
-            if !valid.is_empty() {
-                let ph: Vec<String> = valid.into_iter().map(|v| push_int(&mut params, v)).collect();
-                inner_where.push_str(&format!(" AND queue_id IN ({})", ph.join(", ")));
-            }
-        }
-        if let Some(positions) = &gf.position {
-            let valid: Vec<&str> = positions
-                .iter()
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .collect();
-            if !valid.is_empty() {
-                let ph: Vec<String> = valid
-                    .into_iter()
-                    .map(|v| push_text(&mut params, v.to_string()))
-                    .collect();
-                inner_where.push_str(&format!(" AND position IN ({})", ph.join(", ")));
-            }
-        }
-        if let Some(cids) = &gf.champion_id {
-            let valid: Vec<i64> = cids.iter().copied().filter(|&v| v > 0).collect();
-            if !valid.is_empty() {
-                let ph: Vec<String> = valid.into_iter().map(|v| push_int(&mut params, v)).collect();
-                inner_where.push_str(&format!(" AND champion_id IN ({})", ph.join(", ")));
-            }
-        }
-    } else if let Some(f) = filters {
-        if let Some(qids) = &f.queue_id {
-            let valid: Vec<i64> = qids.clone().into_vec().into_iter().filter(|&v| v > 0).collect();
-            if !valid.is_empty() {
-                let ph: Vec<String> = valid.into_iter().map(|v| push_int(&mut params, v)).collect();
-                inner_where.push_str(&format!(" AND queue_id IN ({})", ph.join(", ")));
-            }
-        }
-        if let Some(positions) = &f.position {
-            let valid: Vec<String> = positions
-                .clone()
-                .into_vec()
-                .into_iter()
+    // Apply globalFilters per dimension when provided, falling back to plugin-local filters
+    // on dimensions not overridden by globalFilters.
+    let gf_queues: Vec<i64> = global_filters
+        .and_then(|gf| gf.queue_id.as_ref())
+        .map(|v| v.iter().copied().filter(|&id| id > 0).collect())
+        .unwrap_or_default();
+    let effective_queues = if !gf_queues.is_empty() {
+        gf_queues
+    } else {
+        filters
+            .and_then(|f| f.queue_id.clone())
+            .map(|q| q.into_vec().into_iter().filter(|&v| v > 0).collect())
+            .unwrap_or_default()
+    };
+    if !effective_queues.is_empty() {
+        let ph: Vec<String> = effective_queues
+            .into_iter()
+            .map(|v| push_int(&mut params, v))
+            .collect();
+        inner_where.push_str(&format!(" AND queue_id IN ({})", ph.join(", ")));
+    }
+
+    let gf_positions: Vec<String> = global_filters
+        .and_then(|gf| gf.position.as_ref())
+        .map(|v| {
+            v.iter()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
-                .collect();
-            if !valid.is_empty() {
-                let ph: Vec<String> = valid.into_iter().map(|v| push_text(&mut params, v)).collect();
-                inner_where.push_str(&format!(" AND position IN ({})", ph.join(", ")));
-            }
-        }
-        if let Some(cids) = &f.champion_id {
-            let valid: Vec<i64> = cids.clone().into_vec().into_iter().filter(|&v| v > 0).collect();
-            if !valid.is_empty() {
-                let ph: Vec<String> = valid.into_iter().map(|v| push_int(&mut params, v)).collect();
-                inner_where.push_str(&format!(" AND champion_id IN ({})", ph.join(", ")));
-            }
-        }
+                .collect()
+        })
+        .unwrap_or_default();
+    let effective_positions = if !gf_positions.is_empty() {
+        gf_positions
+    } else {
+        filters
+            .and_then(|f| f.position.clone())
+            .map(|p| {
+                p.into_vec()
+                    .into_iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    if !effective_positions.is_empty() {
+        let ph: Vec<String> = effective_positions
+            .into_iter()
+            .map(|v| push_text(&mut params, v))
+            .collect();
+        inner_where.push_str(&format!(" AND position IN ({})", ph.join(", ")));
+    }
+
+    let gf_champs: Vec<i64> = global_filters
+        .and_then(|gf| gf.champion_id.as_ref())
+        .map(|v| v.iter().copied().filter(|&id| id > 0).collect())
+        .unwrap_or_default();
+    let effective_champs = if !gf_champs.is_empty() {
+        gf_champs
+    } else {
+        filters
+            .and_then(|f| f.champion_id.clone())
+            .map(|c| c.into_vec().into_iter().filter(|&v| v > 0).collect())
+            .unwrap_or_default()
+    };
+    if !effective_champs.is_empty() {
+        let ph: Vec<String> = effective_champs
+            .into_iter()
+            .map(|v| push_int(&mut params, v))
+            .collect();
+        inner_where.push_str(&format!(" AND champion_id IN ({})", ph.join(", ")));
     }
 
     let limit_clause = match filters.and_then(|f| f.limit) {

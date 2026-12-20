@@ -35,8 +35,8 @@
     "default": 22
   },
   "card_render_timeout": {
-    "description": "Bento 图卡渲染超时秒数",
+    "description": "Ligne Claire 清线风战绩图卡本地渲染超时秒数",
     "type": "float",
-    "default": 6.0
+    "default": 15.0
   }
 }

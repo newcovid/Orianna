@@ -1,6 +1,6 @@
 name: orianna
-display_name: Orianna 英雄联盟分析
-desc: 连接自托管 Orianna Hub，提供 QQ 群成员战绩查询、10人复盘图卡、开黑羁绊、AI 图表插件工坊、车队合并播报与每周战报。
-version: v2.0.0
+display_name: 英雄联盟战绩分析
+desc: 连接自托管 Orianna Hub，提供 QQ 群英雄联盟战绩查询、十人复盘、开黑羁绊、六维战力对比、全能 7 类自定义清线图谱工坊、group_shell 数据分析桥接、车队合并播报与每周战报（Ligne Claire 清线风，默认中文）。
+version: v2.2.0
 author: Orianna contributors
 repo: https://github.com/newcovid/Orianna

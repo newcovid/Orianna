@@ -10,9 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use orianna_core::{
-    parse_sgp_game_summary, parse_sgp_timeline, validate_plugin_config, GlobalFilters,
-    MatchBundle, MatchListFilter, OriannaDb, PlayerQueryInput, PluginConfig, PluginDataQuery,
-    PluginFilters, TimelineSummary,
+    describe_schema, parse_sgp_game_summary, parse_sgp_timeline, validate_plugin_config, CoreError,
+    GlobalFilters, MatchBundle, MatchListFilter, OriannaDb, PlayerQueryInput, PluginConfig,
+    PluginDataQuery, PluginFilters, TimelineSummary,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -193,6 +193,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/plugins", get(list_cloud_plugins).post(save_cloud_plugin))
         .route("/plugins/{plugin_id}", delete(delete_cloud_plugin))
         .route("/shares", post(create_share))
+        .route("/bot/schema", get(bot_schema))
         .route("/bot/bind", post(bot_bind))
         .route("/bot/privacy", post(bot_privacy))
         .route("/bot/group/{group_id}/members", get(bot_group_members))
@@ -204,6 +205,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/bot/group/{group_id}/synergy", get(bot_group_synergy))
         .route("/bot/group/{group_id}/compare", post(bot_group_compare))
         .route("/bot/group/{group_id}/craft-plugin", post(bot_craft_plugin))
+        .route("/bot/group/{group_id}/query", post(bot_group_query))
         .route("/bot/group/{group_id}/live", get(bot_group_live))
         .route("/bot/group/{group_id}/weekly", get(bot_group_weekly))
         .route("/bot/events/pending", get(bot_pending_events))
@@ -1407,11 +1409,127 @@ async fn bot_group_compare(
     })))
 }
 
+const MAX_BOT_GROUP_PLAYERS: usize = 12;
+
+#[derive(Deserialize)]
+struct BotSchemaParams {
+    q: Option<String>,
+    entity: Option<String>,
+    #[serde(default)]
+    all: Option<bool>,
+}
+
+async fn bot_schema(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<BotSchemaParams>,
+) -> ApiResult<Json<Value>> {
+    let _bot = resolve_bot_auth(&state, &headers, None)?;
+    let schema = describe_schema(
+        q.q.as_deref(),
+        q.entity.as_deref(),
+        q.all.unwrap_or(false),
+    );
+    Ok(Json(schema))
+}
+
+/// Strictly resolve authorized group members (`share_to_group == true`, capped at 12, deduplicated
+/// by PUUID) for multi-player bot custom charting and dataset queries.
+fn resolve_authorized_group_targets(
+    hub_db: &HubDb,
+    group_id: &str,
+    single_qq: Option<&str>,
+    qq_openids: &[String],
+    all_members: bool,
+) -> ApiResult<(Vec<crate::hub_db::PlayerBinding>, usize)> {
+    let auth = hub_db
+        .list_group_authorized_bindings(group_id)
+        .map_err(ApiError::internal)?;
+
+    let mut selected: Vec<crate::hub_db::PlayerBinding> = Vec::new();
+    let mut seen_puuids: HashSet<String> = HashSet::new();
+    let mut skipped_count = 0usize;
+
+    if all_members {
+        for b in auth {
+            if !seen_puuids.insert(b.puuid.clone()) {
+                continue;
+            }
+            if selected.len() < MAX_BOT_GROUP_PLAYERS {
+                selected.push(b);
+            } else {
+                skipped_count += 1;
+            }
+        }
+        return Ok((selected, skipped_count));
+    }
+
+    let mut requested: Vec<String> = Vec::new();
+    let mut seen_req: HashSet<String> = HashSet::new();
+    if let Some(one) = single_qq.map(str::trim).filter(|s| !s.is_empty()) {
+        if seen_req.insert(one.to_string()) {
+            requested.push(one.to_string());
+        }
+    }
+    for raw in qq_openids {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && seen_req.insert(trimmed.to_string()) {
+            requested.push(trimmed.to_string());
+        }
+    }
+
+    for qid in requested {
+        match auth
+            .iter()
+            .find(|b| b.qq_openid.as_deref() == Some(qid.as_str()))
+        {
+            Some(b) => {
+                if !seen_puuids.insert(b.puuid.clone()) {
+                    continue;
+                }
+                if selected.len() < MAX_BOT_GROUP_PLAYERS {
+                    selected.push(b.clone());
+                } else {
+                    skipped_count += 1;
+                }
+            }
+            None => {
+                // Unbound or `share_to_group == false`: never expose or leak reason.
+                skipped_count += 1;
+            }
+        }
+    }
+
+    Ok((selected, skipped_count))
+}
+
+fn bindings_to_resolved_json(bindings: &[crate::hub_db::PlayerBinding]) -> Vec<Value> {
+    bindings
+        .iter()
+        .map(|b| {
+            json!({
+                "qqOpenid": b.qq_openid,
+                "puuid": b.puuid,
+                "gameName": b.game_name,
+                "tagLine": b.tag_line,
+                "platformId": b.platform_id,
+            })
+        })
+        .collect()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BotCraftPluginReq {
+    #[serde(default)]
     qq_openid: Option<String>,
+    #[serde(default)]
+    qq_openids: Vec<String>,
+    #[serde(default)]
+    all_members: bool,
     config: PluginConfig,
+    #[serde(default)]
+    global_filters: Option<GlobalFilters>,
 }
 
 async fn bot_craft_plugin(
@@ -1421,34 +1539,47 @@ async fn bot_craft_plugin(
     Json(req): Json<BotCraftPluginReq>,
 ) -> ApiResult<Json<Value>> {
     let _bot = resolve_bot_auth(&state, &headers, Some(&group_id))?;
+    let (resolved, skipped_count) = resolve_authorized_group_targets(
+        &state.hub_db,
+        &group_id,
+        req.qq_openid.as_deref(),
+        &req.qq_openids,
+        req.all_members,
+    )?;
+    let resolved_json = bindings_to_resolved_json(&resolved);
+
     let report = validate_plugin_config(&req.config);
     if !report.valid {
         return Ok(Json(json!({
             "valid": false,
             "errors": report.errors,
+            "resolvedPlayers": resolved_json,
+            "skippedCount": skipped_count,
         })));
     }
 
     let mut preview_datasets = Vec::new();
-    if let Some(qq) = &req.qq_openid {
-        if let Ok(Some(b)) = state.hub_db.find_group_binding_by_qq(&group_id, qq) {
-            if b.share_to_group {
-                let players = vec![PlayerQueryInput {
-                    puuid: b.puuid,
-                    game_name: b.game_name,
-                }];
-                match state
-                    .matches_db
-                    .run_plugin_query(&req.config.data_query, &players, None)
-                {
-                    Ok(ds) => preview_datasets = ds,
-                    Err(e) => {
-                        return Ok(Json(json!({
-                            "valid": false,
-                            "errors": [format!("SQL 干跑执行失败: {}", e)],
-                        })));
-                    }
-                }
+    if !resolved.is_empty() {
+        let players: Vec<PlayerQueryInput> = resolved
+            .iter()
+            .map(|b| PlayerQueryInput {
+                puuid: b.puuid.clone(),
+                game_name: b.game_name.clone(),
+            })
+            .collect();
+        match state.matches_db.run_plugin_query(
+            &req.config.data_query,
+            &players,
+            req.global_filters.as_ref(),
+        ) {
+            Ok(ds) => preview_datasets = ds,
+            Err(e) => {
+                return Ok(Json(json!({
+                    "valid": false,
+                    "errors": [format!("SQL 干跑执行失败: {}", e)],
+                    "resolvedPlayers": resolved_json,
+                    "skippedCount": skipped_count,
+                })));
             }
         }
     }
@@ -1466,7 +1597,11 @@ async fn bot_craft_plugin(
         .create_share(
             "plugin",
             &title,
-            &json!({ "plugin": req.config, "datasets": preview_datasets }),
+            &json!({
+                "plugin": req.config,
+                "datasets": preview_datasets,
+                "globalFilters": req.global_filters,
+            }),
             "bot_ai",
             Some(72),
         )
@@ -1475,8 +1610,83 @@ async fn bot_craft_plugin(
     Ok(Json(json!({
         "valid": true,
         "errors": [],
+        "resolvedPlayers": resolved_json,
+        "skippedCount": skipped_count,
         "previewDatasets": preview_datasets,
         "shareUrl": format!("{}/s/{}", state.config.public_base_url, share.token),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BotGroupQueryReq {
+    #[serde(default)]
+    qq_openids: Vec<String>,
+    #[serde(default)]
+    all_members: bool,
+    query: PluginDataQuery,
+    #[serde(default)]
+    global_filters: Option<GlobalFilters>,
+    #[serde(default)]
+    max_rows_per_player: Option<usize>,
+}
+
+async fn bot_group_query(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(group_id): Path<String>,
+    Json(req): Json<BotGroupQueryReq>,
+) -> ApiResult<Json<Value>> {
+    let _bot = resolve_bot_auth(&state, &headers, Some(&group_id))?;
+    let (resolved, skipped_count) = resolve_authorized_group_targets(
+        &state.hub_db,
+        &group_id,
+        None,
+        &req.qq_openids,
+        req.all_members,
+    )?;
+    let resolved_json = bindings_to_resolved_json(&resolved);
+
+    if resolved.is_empty() {
+        return Ok(Json(json!({
+            "status": "empty",
+            "detail": "所选成员均未在本群绑定或未开启战绩共享。",
+            "resolvedPlayers": [],
+            "skippedCount": skipped_count,
+            "datasets": [],
+        })));
+    }
+
+    let players: Vec<PlayerQueryInput> = resolved
+        .iter()
+        .map(|b| PlayerQueryInput {
+            puuid: b.puuid.clone(),
+            game_name: b.game_name.clone(),
+        })
+        .collect();
+
+    let mut datasets = state
+        .matches_db
+        .run_plugin_query(&req.query, &players, req.global_filters.as_ref())
+        .map_err(|e| match e {
+            CoreError::PluginValidation(_)
+            | CoreError::ExpressionParse(_)
+            | CoreError::InvalidInput(_) => ApiError::bad_request(e.to_string()),
+            other => ApiError::internal(other.to_string()),
+        })?;
+
+    let row_cap = req.max_rows_per_player.unwrap_or(100).clamp(1, 200);
+    for ds in &mut datasets {
+        if ds.rows.len() > row_cap {
+            ds.rows.truncate(row_cap);
+        }
+    }
+
+    Ok(Json(json!({
+        "status": "available",
+        "resolvedPlayers": resolved_json,
+        "skippedCount": skipped_count,
+        "datasets": datasets,
     })))
 }
 

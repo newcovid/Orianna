@@ -7,6 +7,7 @@ pub mod security;
 pub mod storage;
 
 pub use error::{CoreError, CoreResult};
+pub use metrics::describe_schema;
 pub use models::{
     parse_sgp_game_summary, parse_sgp_timeline, DbStats, IngestStats, MatchBundle, MatchFullDetail,
     MatchListFilter, MatchListPage, MatchRecord, ParticipantRecord, PlayerCacheRow,

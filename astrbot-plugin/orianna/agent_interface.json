@@ -1,26 +1,29 @@
 {
-  "summary": "联动 Orianna Hub 与 QQ 群，支持群成员自主绑定 Riot ID、查询近期战绩、10人完整对局复盘、开黑羁绊排行、AI 闭环生成图表插件，以及按群开关车队完赛播报与周报。",
+  "summary": "联动 Orianna Hub 与 QQ 群，支持群成员自主绑定 Riot ID、查询近期战绩、十人完整对局复盘、开黑羁绊排行、六维战力雷达对比、实时战况、215 指标检索与全能 7 类自定义 Ligne Claire 图谱工坊（单人/多人即时出图+交互链接）、以及 group_shell 高级 Python 统计绘图桥接（默认简体中文）。",
   "natural_hints": [
-    "用户问某人最近英雄联盟战绩、大乱斗/排位数据、某局复盘、谁是开黑毒瘤/大腿、现在谁在打LOL，或要求画自定义数据图表时，优先调用 lol_* 系列工具。",
-    "启用后可通过对话按群配置本群的 Orianna 功能总开关、车队完赛合并播报、周报推送、最少车队人数阈值与卡片主题。"
+    "用户问某人最近英雄联盟战绩、大乱斗/排位数据、某局复盘、谁是开黑毒瘤/大腿、多人群友对比、现在谁在打LOL时，优先调用对应的 lol_* 工具，并默认使用简体中文（英雄名、装备名、符文名与模式名一律使用中文）回复。",
+    "用户要求绘制任何自定义英雄联盟数据图表（折线趋势 line、分组柱状 bar、多维雷达 radar、环形占比 pie、二维散点 scatter、核心指标看板 stat-card、排行榜 list），无论是单人、指定多位群友还是全群对比（targets='all'）：先调用 lol_metrics_schema(keyword=...) 查准 215 个指标中的精确字段名与实体（切勿盲猜字段名），再调用 lol_craft_plugin 生成并干跑配置——校验通过后会自动渲染并附带高清 Ligne Claire 清线风 PNG 图卡到 QQ 回复，同时返回网页交互 ECharts 分享链接（支持复制 JSON 导入桌面端 Orianna）。",
+    "用户要求绘制超出 7 类标准图谱的高级统计可视化或复杂自由数据分析（如相关性热力图 heatmap、箱线图/小提琴分布图、线性回归散点拟合、连胜连败分布、多子图自定义 matplotlib/seaborn 看板等）：调用 lol_query_dataset(save_for_shell=True) 通过安全 AST 编译器拉取本群已授权成员的数据集（已自动补充中文英雄/模式/分路/装备/符文名，并自动写入 group_shell 共享工作区 /workspace/*.json），再调用 group_shell 运行 Python 进行深度分析与出图交付。",
+    "超级管理员要求帮其他群友代为绑定、改绑或解绑英雄联盟账号时，直接调用 lol_admin_bind_account / lol_admin_unbind_account（支持 @提及、群昵称或 OpenID，以及含空格的游戏名或无 #标签匹配）；普通群友仅可用 lol_bind_account 绑定本人账号。",
+    "启用后可通过对话按群配置本群的 Orianna 功能总开关、车队完赛合并播报、周报推送、最少车队人数阈值与清线图卡主题（paper 纸本清线 / night 夜色清线）。"
   ],
   "extra_configs": [
     {
       "name": "group_settings",
       "relative_path": "orianna_groups.json",
-      "description": "本群 Orianna 英雄联盟功能与推送开关",
+      "description": "本群英雄联盟战绩功能与推送开关",
       "group_scoped": true,
       "fields": [
         {
           "key": "enabled",
           "type": "bool",
-          "description": "是否在本群启用 Orianna 战绩查询与指令",
+          "description": "是否在本群启用英雄联盟战绩查询与指令",
           "default": true
         },
         {
           "key": "squad_broadcast",
           "type": "bool",
-          "description": "当本群多名已授权成员同队打完一局时，是否防抖合并播报复盘图卡",
+          "description": "当本群多名已授权成员同队打完一局时，是否防抖合并播报清线风复盘图卡",
           "default": true
         },
         {
@@ -38,8 +41,8 @@
         {
           "key": "card_theme",
           "type": "string",
-          "description": "Bento 战绩图卡主题风格（dark 或 light）",
-          "default": "dark"
+          "description": "Ligne Claire 清线图卡主题（paper 经典纸本 / night 夜色清线）",
+          "default": "paper"
         }
       ]
     }
