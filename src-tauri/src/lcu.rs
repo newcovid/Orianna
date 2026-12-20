@@ -79,6 +79,36 @@ fn try_read_riot_client_lockfile() -> Option<(u16, String)> {
     Some((port, token))
 }
 
+#[cfg(windows)]
+fn read_tencent_lol_registry_paths() -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let mut dirs = Vec::new();
+    let keys = [
+        (HKEY_CURRENT_USER, r"Software\Tencent\LOL"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Tencent\LOL"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Tencent\LOL"),
+    ];
+    for (root, sub) in keys {
+        if let Ok(k) = RegKey::predef(root).open_subkey(sub) {
+            if let Ok(install_path) = k.get_value::<String, _>("InstallPath") {
+                let p = PathBuf::from(install_path.trim());
+                if !p.as_os_str().is_empty() {
+                    dirs.push(p.join("LeagueClient").join("lockfile"));
+                    dirs.push(p.join("lockfile"));
+                }
+            }
+        }
+    }
+    dirs
+}
+
+#[cfg(not(windows))]
+fn read_tencent_lol_registry_paths() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 fn try_find_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(dir) = exe_dir {
@@ -87,6 +117,7 @@ fn try_find_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
             candidates.push(parent.join("lockfile"));
         }
     }
+    candidates.extend(read_tencent_lol_registry_paths());
     // Common Riot / Tencent WeGame LeagueClient install locations on Windows
     for drive in ["C:", "D:", "E:", "F:"] {
         candidates.push(PathBuf::from(format!(r"{}\Riot Games\League of Legends\lockfile", drive)));
@@ -104,8 +135,67 @@ fn try_find_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
     None
 }
 
+async fn resolve_region_and_platform(
+    client: &Client,
+    port: u16,
+    token: &str,
+) -> (String, String) {
+    let mut region = String::new();
+    let mut platform_id = String::new();
+
+    if let Ok(resp) = client
+        .get(format!("https://127.0.0.1:{}/riotclient/region-locale", port))
+        .basic_auth("riot", Some(token))
+        .send()
+        .await
+    {
+        if let Ok(val) = resp.json::<serde_json::Value>().await {
+            if let Some(r) = val.get("region").and_then(|v| v.as_str()) {
+                region = r.to_string();
+            }
+        }
+    }
+
+    if let Ok(resp) = client
+        .get(format!("https://127.0.0.1:{}/lol-rso-auth/v1/authorization", port))
+        .basic_auth("riot", Some(token))
+        .send()
+        .await
+    {
+        if let Ok(val) = resp.json::<serde_json::Value>().await {
+            if let Some(p) = val
+                .get("currentPlatformId")
+                .or_else(|| val.get("platformId"))
+                .and_then(|v| v.as_str())
+            {
+                platform_id = p.to_string();
+            }
+        }
+    }
+
+    if platform_id.is_empty() {
+        if let Ok(resp) = client
+            .get(format!(
+                "https://127.0.0.1:{}/lol-platform-config/v1/namespaces/LoginDataPacket",
+                port
+            ))
+            .basic_auth("riot", Some(token))
+            .send()
+            .await
+        {
+            if let Ok(val) = resp.json::<serde_json::Value>().await {
+                if let Some(p) = val.get("platformId").and_then(|v| v.as_str()) {
+                    platform_id = p.to_string();
+                }
+            }
+        }
+    }
+
+    (region, platform_id)
+}
+
 #[tauri::command]
-pub fn get_lcu_auth() -> Result<LcuAuth, String> {
+pub async fn get_lcu_auth(clients: State<'_, HttpClients>) -> Result<LcuAuth, String> {
     let mut sys = System::new();
     sys.refresh_processes_specifics(
         ProcessRefreshKind::new()
@@ -177,15 +267,18 @@ pub fn get_lcu_auth() -> Result<LcuAuth, String> {
         }
     }
 
-    // ACE / restricted-cmdline fallback: inspect lockfile directly.
+    // ACE / non-admin / restricted-cmdline fallback: inspect lockfile directly and
+    // query LCU locally for region & rso_platform_id.
     if let Some((pid, port, token)) = try_find_lcu_lockfile(fallback_exe_dir.as_deref()) {
         let (rc_port, rc_token) = try_read_riot_client_lockfile().unwrap_or((0, String::new()));
+        let (region, rso_platform_id) =
+            resolve_region_and_platform(&clients.local, port, &token).await;
         return Ok(LcuAuth {
             port,
             token,
             pid,
-            region: String::new(),
-            rso_platform_id: String::new(),
+            region,
+            rso_platform_id,
             rc_port,
             rc_token,
             source: "lockfile_fallback".to_string(),

@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 orianna-core = { path = "../crates/orianna-core" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-http = "2.0.0"
 serde = { workspace = true }
@@ -24,3 +24,6 @@ sysinfo = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

@@ -111,8 +111,59 @@
             </div>
         </template>
 
-        <!-- 卡片 B（桌面端模式）：Orianna Hub 云端同步配置 -->
-        <div v-else class="ui-card p-6 flex flex-col gap-4">
+        <!-- 卡片 B（桌面端模式）：启动与系统托盘 + Orianna Hub 云端同步配置 -->
+        <template v-else>
+            <div class="ui-card p-6 flex flex-col gap-4">
+                <h3 class="font-bold flex items-center gap-2 text-lg text-slate-800 dark:text-gray-200">
+                    <Power class="w-5 h-5 text-emerald-500" /> 启动与系统托盘
+                </h3>
+
+                <div class="flex flex-col divide-y divide-slate-100 dark:divide-gray-800/70 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-100 dark:border-gray-800/60 px-4">
+                    <label class="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
+                        <div>
+                            <div class="text-sm font-bold text-slate-800 dark:text-gray-200">开机自动启动</div>
+                            <div class="text-xs text-slate-400 mt-0.5">写入 Windows 原生用户启动项（可在任务管理器「启动应用」管理）</div>
+                        </div>
+                        <input
+                            type="checkbox"
+                            v-model="desktopPrefs.autoStart"
+                            @change="handleSaveDesktopPrefs"
+                            :disabled="isPrefsSaving"
+                            class="w-4 h-4 rounded accent-indigo-600 shrink-0"
+                        />
+                    </label>
+
+                    <label class="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
+                        <div>
+                            <div class="text-sm font-bold text-slate-800 dark:text-gray-200">开机静默启动（隐藏至系统托盘）</div>
+                            <div class="text-xs text-slate-400 mt-0.5">开机自启时附加 <code>--autostart</code>，不弹出主窗口，后台静默监听对局与云同步</div>
+                        </div>
+                        <input
+                            type="checkbox"
+                            v-model="desktopPrefs.silentStart"
+                            @change="handleSaveDesktopPrefs"
+                            :disabled="isPrefsSaving"
+                            class="w-4 h-4 rounded accent-indigo-600 shrink-0"
+                        />
+                    </label>
+
+                    <label class="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
+                        <div>
+                            <div class="text-sm font-bold text-slate-800 dark:text-gray-200">关闭主窗口时最小化到系统托盘</div>
+                            <div class="text-xs text-slate-400 mt-0.5">点击右上角关闭按钮后转入右下角托盘继续运行，右键托盘图标可彻底退出</div>
+                        </div>
+                        <input
+                            type="checkbox"
+                            v-model="desktopPrefs.minimizeToTray"
+                            @change="handleSaveDesktopPrefs"
+                            :disabled="isPrefsSaving"
+                            class="w-4 h-4 rounded accent-indigo-600 shrink-0"
+                        />
+                    </label>
+                </div>
+            </div>
+
+            <div class="ui-card p-6 flex flex-col gap-4">
             <div class="flex items-center justify-between flex-wrap gap-2">
                 <h3 class="font-bold flex items-center gap-2 text-lg text-slate-800 dark:text-gray-200">
                     <Cloud class="w-5 h-5 text-indigo-500" /> Orianna Hub 云端同步（可选）
@@ -192,7 +243,8 @@
             <p class="text-xs text-slate-400 leading-relaxed">
                 安全承诺：开启云同步后，桌面端仅在本地向您指定的 Hub 地址推送标准对局与时间线数据，<strong>绝对不会上传任何本地 LCU 密码、SGP Entitlements 或 Riot Session 令牌</strong>。
             </p>
-        </div>
+            </div>
+        </template>
 
         <!-- 卡片 1：存储引擎状态 -->
         <div class="ui-card p-6 flex flex-col gap-4">
@@ -365,6 +417,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import { useUserStore } from '../store/user';
 import { usePluginStore } from '../store/plugins';
 import { getHubProvider, type DbStats, type HubPatSummary } from '../core/providers';
@@ -384,6 +437,7 @@ import {
     Info,
     Cloud,
     KeyRound,
+    Power,
 } from 'lucide-vue-next';
 
 // @ts-ignore — Vite JSON import
@@ -407,6 +461,14 @@ const isHubBusy = ref(false);
 
 const isConfirmingClear = ref(false);
 let clearTimer: any = null;
+
+// Desktop Startup & Tray Prefs
+const desktopPrefs = reactive({
+    autoStart: false,
+    silentStart: true,
+    minimizeToTray: true,
+});
+const isPrefsSaving = ref(false);
 
 // Desktop Hub Sync Config
 const hubCfg = reactive<CloudSyncConfig>(cloudSyncService.getConfig());
@@ -467,10 +529,47 @@ const loadHubAccount = async () => {
     }
 };
 
+const loadDesktopPrefs = async () => {
+    if (userStore.isHubMode) return;
+    try {
+        const prefs = await invoke<{ autoStart: boolean; silentStart: boolean; minimizeToTray: boolean }>('get_desktop_prefs');
+        Object.assign(desktopPrefs, prefs);
+    } catch (err) {
+        console.warn('[Orianna] 读取桌面启动设置失败:', err);
+    }
+};
+
+const handleSaveDesktopPrefs = async () => {
+    if (userStore.isHubMode) return;
+    isPrefsSaving.value = true;
+    try {
+        const saved = await invoke<{ autoStart: boolean; silentStart: boolean; minimizeToTray: boolean }>('set_desktop_prefs', {
+            prefs: {
+                autoStart: desktopPrefs.autoStart,
+                silentStart: desktopPrefs.silentStart,
+                minimizeToTray: desktopPrefs.minimizeToTray,
+            },
+        });
+        Object.assign(desktopPrefs, saved);
+        showToast(
+            saved.autoStart
+                ? (saved.silentStart ? '已开启开机静默自启（托盘模式）' : '已开启开机自启')
+                : '桌面启动与托盘设置已保存'
+        );
+    } catch (err: any) {
+        showToast(`保存启动设置失败: ${err?.message || err}`, 'error');
+        await loadDesktopPrefs();
+    } finally {
+        isPrefsSaving.value = false;
+    }
+};
+
 onMounted(() => {
     refreshDbStats();
     if (userStore.isHubMode) {
         loadHubAccount();
+    } else {
+        loadDesktopPrefs();
     }
 });
 
