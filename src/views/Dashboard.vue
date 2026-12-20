@@ -1,20 +1,20 @@
 <!-- src/views/Dashboard.vue -->
 <template>
   <div class="h-full flex flex-col gap-4 min-h-0">
-    <!-- Editorial Summoner Dossier Hero Banner -->
+    <!-- 召唤师档案顶栏 -->
     <section class="ui-card shrink-0 overflow-hidden flex flex-row">
-      <!-- Left Dossier Accent Bar -->
+      <!-- 左侧细色带 -->
       <div
-        class="w-2 shrink-0 border-r-2 border-lc-ink transition-colors"
+        class="w-[3px] shrink-0 transition-colors"
         :class="isObservingFriend ? 'bg-lc-ochre' : 'bg-lc-cobalt'"
       ></div>
 
-      <div class="flex-1 px-4 py-3 flex flex-wrap items-center justify-between gap-3.5 min-w-0">
-        <!-- Left: Framed Portrait + Identity + Flat Metadata Pills -->
+      <div class="flex-1 px-4 md:px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 min-w-0">
+        <!-- 左侧：头像、身份与精简指标 -->
         <div class="flex items-center gap-4 min-w-0">
-          <!-- Crisp Ink-Framed Avatar + Ochre Level Plate -->
+          <!-- 细线框头像 + 赭黄等级标 -->
           <div class="relative shrink-0 pb-1.5">
-            <div class="w-13 h-13 md:w-14 md:h-14 rounded-lg border-2 border-lc-ink bg-lc-recessed overflow-hidden lc-shadow-sm">
+            <div class="w-12 h-12 md:w-13 md:h-13 rounded-[5px] border border-lc-ink bg-lc-recessed overflow-hidden">
               <img
                 v-if="userStore.currentViewPlayer"
                 :src="gameDataService.getProfileIcon(userStore.currentViewPlayer.profileIconId)"
@@ -23,38 +23,37 @@
                 @error="(e) => (e.target as HTMLImageElement).src = gameDataService.getProfileIcon(0)"
               />
               <div v-else class="w-full h-full flex items-center justify-center text-lc-muted">
-                <User class="w-6 h-6" />
+                <User class="w-5 h-5" />
               </div>
             </div>
-            <!-- Ochre Brass Level Plate -->
-            <div
-              class="absolute bottom-0 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded border-[1.5px] border-lc-ink bg-lc-ochre text-lc-ochre-ink text-[9px] leading-none font-black lc-tabular lc-shadow-sm whitespace-nowrap"
+            <span
+              class="absolute bottom-0 left-1/2 -translate-x-1/2 px-1.5 py-px rounded-[3px] border border-lc-ink bg-lc-ochre text-lc-ochre-ink text-[9px] leading-tight font-bold lc-tabular whitespace-nowrap"
             >
-              {{ userStore.currentViewPlayer?.summonerLevel ? `LV.${userStore.currentViewPlayer.summonerLevel}` : 'LV.--' }}
-            </div>
+              {{ userStore.currentViewPlayer?.summonerLevel ? `Lv.${userStore.currentViewPlayer.summonerLevel}` : 'Lv.--' }}
+            </span>
           </div>
 
-          <!-- Summoner Identity & Status Ribbon -->
-          <div class="flex flex-col gap-1.5 min-w-0">
+          <!-- 名称与状态说明 -->
+          <div class="flex flex-col gap-1 min-w-0">
             <div class="flex items-center flex-wrap gap-2">
-              <h1 class="text-lg md:text-xl font-black tracking-tight text-lc-text flex items-baseline gap-1 min-w-0">
-                <span class="truncate">{{ userStore.currentViewPlayer?.gameName || '等待召唤师接入...' }}</span>
+              <h1 class="text-lg font-bold tracking-tight text-lc-text flex items-baseline gap-1 min-w-0">
+                <span class="truncate">{{ userStore.currentViewPlayer?.gameName || '等待召唤师接入' }}</span>
                 <span
                   v-if="userStore.currentViewPlayer?.tagLine"
-                  class="text-xs font-bold text-lc-muted lc-tabular shrink-0"
+                  class="text-xs font-medium text-lc-muted lc-tabular shrink-0"
                 >
                   #{{ userStore.currentViewPlayer.tagLine }}
                 </span>
               </h1>
 
-              <!-- Mode / Connection Badge -->
+              <!-- 连接状态徽标 -->
               <span
                 v-if="userStore.isHubMode"
                 class="lc-badge"
                 :class="userStore.hubUser ? 'lc-badge-sage' : 'lc-badge-vermilion'"
               >
                 <Cloud class="w-3 h-3" />
-                {{ userStore.hubUser ? 'HUB 云端档案' : 'HUB 未登录' }}
+                {{ userStore.hubUser ? '云端档案' : '未登录' }}
               </span>
               <span
                 v-else
@@ -62,54 +61,52 @@
                 :class="userStore.isLcuConnected ? 'lc-badge-sage' : 'lc-badge-vermilion'"
               >
                 <span
-                  class="w-1.5 h-1.5 rounded-[2px] border border-lc-ink"
+                  class="w-1.5 h-1.5 rounded-full"
                   :class="userStore.isLcuConnected ? 'bg-lc-sage' : 'bg-lc-vermilion'"
                 ></span>
-                {{ userStore.isLcuConnected ? 'LCU 已连接' : 'LCU 未连接' }}
+                {{ userStore.isLcuConnected ? '客户端已连接' : '客户端未连接' }}
               </span>
 
-              <!-- Friend Tracking Stamp -->
-              <span v-if="isObservingFriend" class="lc-badge lc-badge-solid-ochre">
+              <span v-if="isObservingFriend" class="lc-badge lc-badge-ochre">
                 好友观测
               </span>
 
-              <!-- Server ID Tag -->
               <span
                 v-if="userStore.currentViewPlayer?.sgpServerId"
-                class="lc-badge lc-tabular"
+                class="text-[11px] font-medium text-lc-muted lc-tabular"
               >
                 {{ userStore.currentViewPlayer.sgpServerId }}
               </span>
             </div>
 
-            <!-- Flat Archival Metric Pills -->
-            <div class="flex items-center flex-wrap gap-2 text-xs">
-              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-lc-surface-alt border-[1.5px] border-lc-ink">
+            <!-- 克制排版式元数据行（零嵌套黑框） -->
+            <div class="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-lc-text-secondary">
+              <span class="inline-flex items-center gap-1.5">
                 <Database class="w-3.5 h-3.5 text-lc-cobalt shrink-0" />
-                <span class="text-lc-muted font-bold">{{ userStore.isHubMode ? '云端入库' : '本地档案' }}</span>
-                <span class="h-3 w-[1.5px] bg-lc-ink-subtle"></span>
-                <span class="font-black text-lc-text lc-tabular">
+                <span>{{ userStore.isHubMode ? '云端入库' : '本地档案' }}</span>
+                <strong class="font-bold text-lc-text lc-tabular">
                   {{ userStore.isSyncing ? '同步中...' : `${totalMatches} 场` }}
-                </span>
-              </div>
+                </strong>
+              </span>
 
-              <div class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-lc-surface-alt border-[1.5px] border-lc-ink">
+              <span class="hidden sm:inline text-lc-ink-subtle">·</span>
+
+              <span class="hidden sm:inline-flex items-center gap-1.5">
                 <LayoutGrid class="w-3.5 h-3.5 text-lc-plum shrink-0" />
-                <span class="text-lc-muted font-bold">启用图板</span>
-                <span class="h-3 w-[1.5px] bg-lc-ink-subtle"></span>
-                <span class="font-black text-lc-text lc-tabular">{{ sortedDashboardPlugins.length }}</span>
-              </div>
+                <span>启用图板</span>
+                <strong class="font-bold text-lc-text lc-tabular">{{ sortedDashboardPlugins.length }}</strong>
+              </span>
             </div>
           </div>
         </div>
 
-        <!-- Right: Compare Pool Toggle Action -->
+        <!-- 右侧：对比池切换 -->
         <div class="flex items-center gap-2 shrink-0">
           <button
             v-if="userStore.currentViewPlayer"
             type="button"
             @click="userStore.toggleComparePlayer(userStore.currentViewPlayer)"
-            class="ui-btn text-xs py-1.5 px-3.5"
+            class="ui-btn text-xs py-1.5 px-3"
             :class="userStore.isInComparePool(userStore.currentViewPlayer.puuid) ? 'ui-btn-danger' : 'ui-btn-primary'"
           >
             <UserMinus v-if="userStore.isInComparePool(userStore.currentViewPlayer.puuid)" class="w-3.5 h-3.5" />
@@ -120,29 +117,23 @@
       </div>
     </section>
 
-    <!-- State 1: Waiting for Database Engine -->
+    <!-- 状态 1：数据库引擎初始化 -->
     <div
       v-if="userStore.currentViewPlayer && !isDbReady"
-      class="flex-1 flex flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-lc-ink lc-paper-grid p-8 text-center relative overflow-hidden"
+      class="flex-1 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-lc-ink-subtle bg-lc-surface p-8 text-center"
     >
-      <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lc-ink pointer-events-none"></div>
-
-      <div class="w-12 h-12 rounded-lg border-2 border-lc-ink bg-lc-surface lc-shadow-sm flex items-center justify-center mb-3">
-        <Loader2 class="w-6 h-6 animate-spin text-lc-cobalt" />
+      <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-surface-alt flex items-center justify-center mb-3">
+        <Loader2 class="w-5 h-5 animate-spin text-lc-cobalt" />
       </div>
-      <span class="lc-kicker mb-1">ENGINE INITIALIZATION</span>
-      <span class="text-sm font-black text-lc-text">正在唤醒本地数据库分析引擎...</span>
+      <span class="text-sm font-semibold text-lc-text">正在唤醒本地数据库分析引擎...</span>
     </div>
 
-    <!-- State 2: Active Sortable Plugin Panel Grid -->
+    <!-- 状态 2：可拖拽图表网格 -->
     <div v-else-if="userStore.currentViewPlayer && isDbReady" class="flex-1 flex flex-col min-h-0 relative">
       <div
         v-show="sortedDashboardPlugins.length > 0"
         ref="gridRef"
-        class="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 content-start overflow-y-auto ui-scrollbar pb-6 pr-1.5"
+        class="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 content-start overflow-y-auto ui-scrollbar pb-6 pr-1"
       >
         <div
           v-for="plugin in sortedDashboardPlugins"
@@ -159,41 +150,29 @@
         </div>
       </div>
 
-      <!-- Empty Plugins Drafting Placeholder -->
+      <!-- 未启用图表占位 -->
       <div
         v-show="sortedDashboardPlugins.length === 0"
-        class="flex-1 flex flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-lc-ink lc-paper-grid p-8 text-center relative overflow-hidden"
+        class="flex-1 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-lc-ink-subtle bg-lc-surface p-8 text-center"
       >
-        <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lc-ink pointer-events-none"></div>
-        <div class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lc-ink pointer-events-none"></div>
-        <div class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lc-ink pointer-events-none"></div>
-        <div class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lc-ink pointer-events-none"></div>
-
-        <div class="w-13 h-13 rounded-lg border-2 border-lc-ink bg-lc-plum-soft text-lc-plum lc-shadow-sm flex items-center justify-center mb-3">
-          <LayoutGrid class="w-6 h-6" />
+        <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-plum-soft text-lc-plum flex items-center justify-center mb-3">
+          <LayoutGrid class="w-5 h-5" />
         </div>
-        <span class="lc-kicker mb-1">NO ACTIVE PLATES</span>
-        <span class="font-black text-base text-lc-text mb-1">暂无展示图表</span>
+        <span class="font-bold text-sm text-lc-text mb-1">暂无展示图表</span>
         <span class="text-xs text-lc-muted max-w-sm">请前往“创意工坊”启用挂载于数据总览页的分析图板</span>
       </div>
     </div>
 
-    <!-- State 3: No Summoner Selected Yet (Standby Drafting Board) -->
+    <!-- 状态 3：等待选择召唤师 -->
     <div
       v-else
-      class="flex-1 flex flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-lc-ink lc-paper-grid p-8 text-center relative overflow-hidden"
+      class="flex-1 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-lc-ink-subtle bg-lc-surface p-8 text-center"
     >
-      <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lc-ink pointer-events-none"></div>
-
-      <div class="w-13 h-13 rounded-lg border-2 border-lc-ink bg-lc-cobalt-soft text-lc-cobalt lc-shadow-sm flex items-center justify-center mb-3">
-        <Compass class="w-6 h-6" />
+      <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-cobalt-soft text-lc-cobalt flex items-center justify-center mb-3">
+        <Compass class="w-5 h-5" />
       </div>
-      <span class="lc-kicker mb-1">DOSSIER STANDBY</span>
-      <span class="font-black text-base text-lc-text mb-1">等待召唤师档案载入</span>
-      <span class="text-xs text-lc-muted max-w-md">
+      <span class="font-bold text-sm text-lc-text mb-1">等待召唤师档案载入</span>
+      <span class="text-xs text-lc-muted max-w-md leading-relaxed">
         {{ userStore.isHubMode ? '请在右侧玩家调度器中选择一位云端已入库召唤师，或先通过桌面端同步战绩。' : '请启动英雄联盟客户端以自动接管当前账号，或通过右侧调度器检索引擎中的召唤师。' }}
       </span>
     </div>
@@ -273,10 +252,10 @@ const initSortable = () => {
   if (!gridRef.value || sortableInstance) return;
 
   sortableInstance = new Sortable(gridRef.value, {
-    animation: 220,
+    animation: 200,
     handle: '.drag-handle',
     ghostClass: 'opacity-45',
-    dragClass: 'lc-shadow-lg',
+    dragClass: 'lc-shadow-float',
     forceFallback: true,
     fallbackClass: 'scale-[1.01]',
     onEnd: () => {

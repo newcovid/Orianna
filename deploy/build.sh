@@ -3,7 +3,7 @@ set -euo pipefail
 
 SRC_DIR="${1:-/tmp/orianna-build}"
 TAG="${2:-local/orianna-hub:2.0.0-alpha.1}"
-VITE_BASE_PATH="${VITE_BASE_PATH:-/orianna/}"
+VITE_BASE_PATH="${VITE_BASE_PATH:-/}"
 
 if [ ! -f "${SRC_DIR}/deploy/Dockerfile.debian" ]; then
   echo "ERROR: ${SRC_DIR}/deploy/Dockerfile.debian not found" >&2

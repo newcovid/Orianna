@@ -7,6 +7,8 @@ import type { IngestorContext, MatchIngestor } from './types';
 
 const REMOTE_SERVERS_CACHE_KEY = 'orianna_remote_sgp_servers_v1';
 const REMOTE_SERVERS_URL_KEY = 'orianna_remote_sgp_servers_url';
+const LEGACY_REMOTE_SERVERS_URL = 'https://mchaut.top/orianna/api/v1/meta/servers';
+const DEFAULT_REMOTE_SERVERS_URL = 'https://orianna.mchaut.top/api/v1/meta/servers';
 
 export function resolveLocalSgpServerId(region: string, rsoPlatformId: string): string {
     const cleanRegion = (region || '').trim().toUpperCase();
@@ -48,7 +50,15 @@ export class LcuSgpIngestor implements MatchIngestor {
     }
 
     async refreshRemoteServersConfig(explicitUrl?: string): Promise<boolean> {
-        const url = explicitUrl || localStorage.getItem(REMOTE_SERVERS_URL_KEY) || '';
+        let url = (explicitUrl || localStorage.getItem(REMOTE_SERVERS_URL_KEY) || '').trim();
+        if (url.replace(/\/+$/, '').toLowerCase() === LEGACY_REMOTE_SERVERS_URL) {
+            url = DEFAULT_REMOTE_SERVERS_URL;
+            try {
+                localStorage.setItem(REMOTE_SERVERS_URL_KEY, url);
+            } catch {
+                // Ignore storage errors
+            }
+        }
         if (!url.startsWith('https://')) return false;
         try {
             const res = await fetch(url);

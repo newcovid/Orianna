@@ -10,9 +10,9 @@
     "default": ""
   },
   "public_base_url": {
-    "description": "分享链接对外公网地址（支持子路径如 https://mchaut.top/orianna 或独立域名 https://orianna.mchaut.top）",
+    "description": "分享链接对外公网地址（独立域名 https://orianna.mchaut.top 或子路径部署地址）",
     "type": "string",
-    "default": "https://mchaut.top/orianna"
+    "default": "https://orianna.mchaut.top"
   },
   "official_group_openid": {
     "description": "主允许的 QQ 官方群 OpenID",

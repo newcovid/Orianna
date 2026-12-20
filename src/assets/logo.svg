@@ -1,78 +1,78 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- Outer archival ivory medallion -->
-  <circle cx="256" cy="256" r="230" fill="#FFFDF8" stroke="#18181B" stroke-width="14" />
+  <!-- Outer sunlit archival ivory medallion -->
+  <circle cx="256" cy="256" r="232" fill="#FCF9F2" stroke="#35302A" stroke-width="9" />
 
-  <!-- Recessed drafting scale band -->
-  <circle cx="256" cy="256" r="196" fill="#F4EFE4" stroke="#18181B" stroke-width="12" />
+  <!-- Subtle recessed limestone drafting ring -->
+  <circle cx="256" cy="256" r="200" fill="#F3EDE0" stroke="#35302A" stroke-width="7" />
 
-  <!-- Cardinal & diagonal clockwork index ticks -->
-  <g stroke="#18181B" stroke-linecap="butt">
-    <line x1="256" y1="26" x2="256" y2="60" stroke-width="14" />
-    <line x1="256" y1="452" x2="256" y2="486" stroke-width="14" />
-    <line x1="26" y1="256" x2="60" y2="256" stroke-width="14" />
-    <line x1="452" y1="256" x2="486" y2="256" stroke-width="14" />
+  <!-- Fine cardinal & diagonal clockwork index ticks -->
+  <g stroke="#35302A" stroke-linecap="butt">
+    <line x1="256" y1="26" x2="256" y2="56" stroke-width="8" />
+    <line x1="256" y1="456" x2="256" y2="486" stroke-width="8" />
+    <line x1="26" y1="256" x2="56" y2="256" stroke-width="8" />
+    <line x1="456" y1="256" x2="486" y2="256" stroke-width="8" />
 
-    <line x1="93.4" y1="93.4" x2="117.4" y2="117.4" stroke-width="10" />
-    <line x1="418.6" y1="93.4" x2="394.6" y2="117.4" stroke-width="10" />
-    <line x1="93.4" y1="418.6" x2="117.4" y2="394.6" stroke-width="10" />
-    <line x1="418.6" y1="418.6" x2="394.6" y2="394.6" stroke-width="10" />
+    <line x1="93.4" y1="93.4" x2="114.6" y2="114.6" stroke-width="6" />
+    <line x1="418.6" y1="93.4" x2="397.4" y2="114.6" stroke-width="6" />
+    <line x1="93.4" y1="418.6" x2="114.6" y2="397.4" stroke-width="6" />
+    <line x1="418.6" y1="418.6" x2="397.4" y2="397.4" stroke-width="6" />
   </g>
 
-  <!-- Primary Cobalt Cerulean orbital ring (Orianna's Ball) -->
-  <circle cx="256" cy="256" r="160" fill="#2558A8" stroke="#18181B" stroke-width="14" />
+  <!-- Primary Mineral Cobalt orbital ring (Orianna's Ball) -->
+  <circle cx="256" cy="256" r="160" fill="#2C5FA8" stroke="#35302A" stroke-width="9" />
 
-  <!-- Interlocking Ochre Brass clockwork collar plates (East & West) -->
+  <!-- Interlocking Ochre Brass clockwork clasps (East & West) -->
   <path
     d="M 391.7 171.2 A 160 160 0 0 1 391.7 340.8 L 351.0 315.4 A 112 112 0 0 0 351.0 196.6 Z"
-    fill="#D99429"
-    stroke="#18181B"
-    stroke-width="14"
+    fill="#C48324"
+    stroke="#35302A"
+    stroke-width="9"
     stroke-linejoin="round"
   />
   <path
     d="M 120.3 340.8 A 160 160 0 0 1 120.3 171.2 L 161.0 196.6 A 112 112 0 0 0 161.0 315.4 Z"
-    fill="#D99429"
-    stroke="#18181B"
-    stroke-width="14"
+    fill="#C48324"
+    stroke="#35302A"
+    stroke-width="9"
     stroke-linejoin="round"
   />
 
-  <!-- Mechanical brass rivets -->
-  <circle cx="392" cy="256" r="10" fill="#18181B" />
-  <circle cx="120" cy="256" r="10" fill="#18181B" />
+  <!-- Mechanical precision rivets -->
+  <circle cx="392" cy="256" r="7.5" fill="#35302A" />
+  <circle cx="120" cy="256" r="7.5" fill="#35302A" />
 
-  <!-- North Vermilion calibration diamond & South Ivory counterweight -->
+  <!-- North Terracotta calibration diamond & South Ivory counterweight -->
   <polygon
-    points="256,98 274,121 256,144 238,121"
-    fill="#D14932"
-    stroke="#18181B"
-    stroke-width="10"
+    points="256,100 272,121 256,142 240,121"
+    fill="#C84B31"
+    stroke="#35302A"
+    stroke-width="7"
     stroke-linejoin="round"
   />
   <polygon
-    points="256,368 272,391 256,414 240,391"
-    fill="#FFFDF8"
-    stroke="#18181B"
-    stroke-width="10"
+    points="256,370 270,391 256,412 242,391"
+    fill="#FCF9F2"
+    stroke="#35302A"
+    stroke-width="7"
     stroke-linejoin="round"
   />
 
-  <!-- Ivory inner clockwork core plate -->
-  <circle cx="256" cy="256" r="112" fill="#FFFDF8" stroke="#18181B" stroke-width="14" />
+  <!-- Archival Ivory inner clockwork core plate -->
+  <circle cx="256" cy="256" r="112" fill="#FCF9F2" stroke="#35302A" stroke-width="9" />
 
-  <!-- Dashed inner escapement track -->
+  <!-- Fine dashed inner escapement track -->
   <circle
     cx="256"
     cy="256"
     r="76"
     fill="none"
-    stroke="#18181B"
-    stroke-width="10"
-    stroke-dasharray="30 22"
+    stroke="#35302A"
+    stroke-width="6.5"
+    stroke-dasharray="28 20"
     transform="rotate(-15 256 256)"
   />
 
   <!-- Central Ochre Brass clockwork eye -->
-  <circle cx="256" cy="256" r="44" fill="#D99429" stroke="#18181B" stroke-width="14" />
-  <circle cx="256" cy="256" r="16" fill="#18181B" />
+  <circle cx="256" cy="256" r="42" fill="#C48324" stroke="#35302A" stroke-width="9" />
+  <circle cx="256" cy="256" r="14" fill="#35302A" />
 </svg>

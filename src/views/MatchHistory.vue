@@ -1,27 +1,26 @@
 <!-- src/views/MatchHistory.vue -->
 <template>
   <div class="min-h-full md:h-full flex flex-col md:flex-row gap-4 relative md:min-h-0">
-    <!-- Left Drafting-Table Filter Sidebar -->
+    <!-- 左侧：筛选边栏 -->
     <aside class="w-full md:w-52 xl:w-56 shrink-0 flex flex-col gap-3.5">
       <div class="ui-card overflow-visible flex flex-col">
-        <div class="lc-panel-header rounded-t-[8px]">
+        <div class="lc-panel-header rounded-t-[5px]">
           <div class="flex items-center gap-2">
-            <Filter class="w-4 h-4 text-lc-cobalt" />
-            <h3 class="text-sm font-black tracking-tight text-lc-text">战绩筛选</h3>
+            <Filter class="w-3.5 h-3.5 text-lc-cobalt" />
+            <h3 class="text-sm font-bold tracking-tight text-lc-text">战绩筛选</h3>
           </div>
           <span
             v-if="activeFilterCount > 0"
-            class="lc-badge lc-badge-solid-cobalt lc-tabular"
+            class="lc-badge lc-badge-cobalt lc-tabular"
           >
-            {{ activeFilterCount }} 项生效
+            {{ activeFilterCount }} 项
           </span>
-          <span v-else class="lc-kicker">FILTER</span>
         </div>
 
         <div class="p-3.5 flex flex-col gap-3.5">
-          <!-- Queue Filter -->
+          <!-- 游戏模式 -->
           <div>
-            <label class="lc-kicker block mb-2">游戏模式 · QUEUE</label>
+            <label class="block text-xs font-medium text-lc-text-secondary mb-1.5">游戏模式</label>
             <div class="relative">
               <select
                 v-model="filters.queueId"
@@ -31,24 +30,24 @@
                 <option :value="0">所有模式</option>
                 <option v-for="(name, id) in QUEUE_TYPES" :key="id" :value="Number(id)">{{ name }}</option>
               </select>
-              <ChevronDown class="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-lc-muted pointer-events-none" />
+              <ChevronDown class="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-lc-muted pointer-events-none" />
             </div>
           </div>
 
-          <!-- Role Filter Pills -->
+          <!-- 分路位置 -->
           <div>
-            <label class="lc-kicker block mb-2">分路位置 · ROLE</label>
-            <div class="grid grid-cols-3 gap-1 bg-lc-recessed p-1 rounded-lg border-[1.5px] border-lc-ink-subtle">
+            <label class="block text-xs font-medium text-lc-text-secondary mb-1.5">分路位置</label>
+            <div class="grid grid-cols-3 gap-1 bg-lc-surface-alt p-1 rounded-[4px] border border-lc-ink-subtle">
               <button
                 v-for="role in roles"
                 :key="role.id"
                 type="button"
                 @click="filters.position = role.id; handleFilterChange()"
-                class="flex items-center justify-center py-1.5 rounded-md text-xs font-extrabold transition-all cursor-pointer"
+                class="flex items-center justify-center py-1.5 rounded-[3px] text-xs transition-colors cursor-pointer"
                 :class="
                   filters.position === role.id
-                    ? 'bg-lc-cobalt text-lc-cobalt-ink border-2 border-lc-ink lc-shadow-sm'
-                    : 'bg-lc-surface text-lc-text-secondary border-[1.5px] border-transparent hover:border-lc-ink hover:text-lc-text'
+                    ? 'bg-lc-cobalt text-lc-cobalt-ink font-semibold'
+                    : 'text-lc-text-secondary font-medium hover:bg-lc-recessed hover:text-lc-text'
                 "
               >
                 {{ role.name }}
@@ -56,9 +55,9 @@
             </div>
           </div>
 
-          <!-- Custom Searchable Champion Dropdown -->
+          <!-- 使用英雄 -->
           <div class="relative">
-            <label class="lc-kicker block mb-2">使用英雄 · CHAMPION</label>
+            <label class="block text-xs font-medium text-lc-text-secondary mb-1.5">使用英雄</label>
 
             <button
               type="button"
@@ -69,13 +68,13 @@
                 <img
                   v-if="filters.championId > 0"
                   :src="gameDataService.getChampionIcon(filters.championId)"
-                  class="w-4.5 h-4.5 rounded border border-lc-ink bg-lc-recessed object-cover shrink-0"
+                  class="w-4.5 h-4.5 rounded-[3px] border border-lc-ink-subtle bg-lc-recessed object-cover shrink-0"
                   @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
                 />
                 <span class="truncate">{{ getSelectedChampName() }}</span>
               </span>
               <ChevronDown
-                class="w-4 h-4 text-lc-muted shrink-0 transition-transform"
+                class="w-3.5 h-3.5 text-lc-muted shrink-0 transition-transform"
                 :class="{ 'rotate-180': showChampSelect }"
               />
             </button>
@@ -84,9 +83,9 @@
 
             <div
               v-if="showChampSelect"
-              class="absolute left-0 right-0 z-50 mt-1.5 bg-lc-surface border-2 border-lc-ink rounded-[10px] lc-shadow-lg overflow-hidden"
+              class="absolute left-0 right-0 z-50 mt-1.5 bg-lc-surface border border-lc-ink rounded-[6px] lc-shadow-float overflow-hidden"
             >
-              <div class="p-2 border-b-2 border-lc-ink bg-lc-surface-alt">
+              <div class="p-2 border-b border-lc-ink-subtle bg-lc-surface-alt">
                 <div class="relative">
                   <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-lc-muted pointer-events-none" />
                   <input
@@ -96,19 +95,19 @@
                   />
                 </div>
               </div>
-              <div class="max-h-52 overflow-y-auto ui-scrollbar p-1.5 flex flex-col gap-0.5">
+              <div class="max-h-52 overflow-y-auto ui-scrollbar p-1 flex flex-col gap-0.5">
                 <button
                   type="button"
                   @click="selectChamp(0)"
-                  class="w-full px-2.5 py-1.5 rounded-md text-xs font-bold cursor-pointer flex items-center gap-2 text-left transition-colors"
+                  class="w-full px-2.5 py-1.5 rounded-[4px] text-xs font-medium cursor-pointer flex items-center gap-2 text-left transition-colors"
                   :class="
                     filters.championId === 0
-                      ? 'bg-lc-cobalt-soft text-lc-cobalt border-[1.5px] border-lc-cobalt'
-                      : 'text-lc-text hover:bg-lc-recessed border-[1.5px] border-transparent'
+                      ? 'bg-lc-cobalt-soft text-lc-cobalt font-semibold'
+                      : 'text-lc-text hover:bg-lc-surface-alt'
                   "
                 >
-                  <span class="w-6 h-6 rounded border-[1.5px] border-lc-ink bg-lc-recessed flex items-center justify-center text-[9px] font-black lc-tabular shrink-0">
-                    ALL
+                  <span class="w-6 h-6 rounded-[4px] border border-lc-ink-subtle bg-lc-recessed flex items-center justify-center text-[10px] font-semibold text-lc-muted shrink-0">
+                    全
                   </span>
                   <span>所有英雄</span>
                 </button>
@@ -117,16 +116,16 @@
                   :key="champ.id"
                   type="button"
                   @click="selectChamp(champ.id)"
-                  class="w-full px-2.5 py-1.5 rounded-md text-xs font-bold cursor-pointer flex items-center gap-2 text-left transition-colors"
+                  class="w-full px-2.5 py-1.5 rounded-[4px] text-xs font-medium cursor-pointer flex items-center gap-2 text-left transition-colors"
                   :class="
                     filters.championId === champ.id
-                      ? 'bg-lc-cobalt-soft text-lc-cobalt border-[1.5px] border-lc-cobalt'
-                      : 'text-lc-text hover:bg-lc-recessed border-[1.5px] border-transparent'
+                      ? 'bg-lc-cobalt-soft text-lc-cobalt font-semibold'
+                      : 'text-lc-text hover:bg-lc-surface-alt'
                   "
                 >
                   <img
                     :src="gameDataService.getChampionIcon(champ.id)"
-                    class="w-6 h-6 rounded border-[1.5px] border-lc-ink bg-lc-recessed object-cover shrink-0"
+                    class="w-6 h-6 rounded-[4px] border border-lc-ink-subtle bg-lc-recessed object-cover shrink-0"
                     @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
                   />
                   <span class="truncate">{{ champ.name }}</span>
@@ -138,47 +137,47 @@
             </div>
           </div>
 
-          <button type="button" @click="resetFilters" class="ui-btn w-full text-xs py-2">
+          <button type="button" @click="resetFilters" class="ui-btn w-full text-xs py-1.5">
             <RotateCcw class="w-3.5 h-3.5" />
-            <span>重置筛选条件</span>
+            <span>重置条件</span>
           </button>
         </div>
       </div>
 
-      <!-- Page Snapshot Stamp (Desktop Sidebar) -->
-      <div v-if="matches.length > 0" class="hidden md:flex ui-card-flat p-3.5 flex-col gap-2.5 bg-lc-surface">
-        <div class="flex items-center justify-between">
-          <span class="lc-kicker">PAGE SNAPSHOT</span>
-          <span class="text-xs font-black lc-tabular" :class="pageSummary.winRate >= 50 ? 'text-lc-sage' : 'text-lc-vermilion'">
-            {{ pageSummary.winRate }}% WR
+      <!-- 本页胜率摘要（桌面端边栏） -->
+      <div v-if="matches.length > 0" class="hidden md:flex ui-card-flat p-3.5 flex-col gap-2 bg-lc-surface">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-lc-text-secondary">本页概览</span>
+          <span class="font-bold lc-tabular" :class="pageSummary.winRate >= 50 ? 'text-lc-sage' : 'text-lc-vermilion'">
+            {{ pageSummary.winRate }}% 胜率
           </span>
         </div>
-        <div class="h-2.5 w-full rounded-[3px] border-[1.5px] border-lc-ink bg-lc-vermilion overflow-hidden flex">
+        <div class="h-1.5 w-full rounded-[2px] bg-lc-vermilion/85 overflow-hidden flex">
           <div
-            class="h-full bg-lc-sage border-r-[1.5px] border-lc-ink transition-all duration-300"
+            class="h-full bg-lc-sage transition-all duration-300"
             :style="{ width: `${pageSummary.winRate}%` }"
           ></div>
         </div>
-        <div class="flex items-center justify-between text-[11px] font-bold lc-tabular">
+        <div class="flex items-center justify-between text-[11px] font-medium lc-tabular">
           <span class="text-lc-sage">{{ pageSummary.wins }} 胜</span>
-          <span class="text-lc-muted">本页 {{ matches.length }} 场</span>
+          <span class="text-lc-muted">共 {{ matches.length }} 场</span>
           <span class="text-lc-vermilion">{{ pageSummary.losses }} 负</span>
         </div>
       </div>
     </aside>
 
-    <!-- Right Main Match Chronicle Area -->
+    <!-- 右侧：战绩列表主画布 -->
     <main class="flex-1 flex flex-col min-w-0 min-h-112 md:min-h-0 ui-card overflow-hidden">
-      <!-- Top Pagination & Chronicle Control Bar -->
+      <!-- 顶部翻页控制栏 -->
       <div class="lc-panel-header flex-wrap shrink-0">
-        <div class="flex items-center flex-wrap gap-2.5">
-          <div class="flex items-center gap-2">
-            <span class="lc-kicker">ARCHIVE</span>
-            <span class="text-xs font-bold text-lc-text-secondary">命中</span>
-            <span class="lc-badge lc-badge-solid-cobalt lc-tabular">{{ totalLocalMatches }} 场</span>
-          </div>
+        <div class="flex items-center flex-wrap gap-2.5 text-xs">
+          <span class="text-lc-text-secondary">
+            库中命中
+            <strong class="font-bold text-lc-text lc-tabular mx-0.5">{{ totalLocalMatches }}</strong>
+            场
+          </span>
 
-          <div class="h-4 w-[1.5px] bg-lc-ink-subtle"></div>
+          <div class="h-3.5 w-px bg-lc-ink-subtle"></div>
 
           <div class="relative">
             <select
@@ -196,113 +195,104 @@
           </div>
         </div>
 
-        <!-- Pagination Buttons -->
+        <!-- 翻页按钮 -->
         <div class="flex items-center gap-2">
           <button
             type="button"
             @click="handlePrevPage"
             :disabled="currentPage === 1 || isPageLoading"
-            class="ui-btn-icon w-8 h-8 disabled:opacity-40 disabled:cursor-not-allowed"
+            class="ui-btn-icon w-7 h-7"
             title="上一页"
           >
             <ChevronLeft class="w-4 h-4" />
           </button>
 
-          <span class="px-2.5 py-1 rounded-md bg-lc-recessed border-[1.5px] border-lc-ink text-xs font-black text-lc-text lc-tabular min-w-18 text-center">
-            {{ currentPage }} <span class="text-lc-muted font-bold">/ {{ totalPages || 1 }}</span>
+          <span class="text-xs font-semibold text-lc-text lc-tabular min-w-14 text-center">
+            {{ currentPage }} <span class="text-lc-muted font-normal">/ {{ totalPages || 1 }}</span>
           </span>
 
           <button
             type="button"
             @click="handleNextPage"
             :disabled="(currentPage >= totalPages && serverExhausted) || isPageLoading"
-            class="ui-btn-icon w-8 h-8 disabled:opacity-40 disabled:cursor-not-allowed"
+            class="ui-btn-icon w-7 h-7"
             title="下一页"
           >
-            <Loader2 v-if="isPageLoading && isCloudSyncing" class="w-4 h-4 animate-spin text-lc-cobalt" />
+            <Loader2 v-if="isPageLoading && isCloudSyncing" class="w-3.5 h-3.5 animate-spin text-lc-cobalt" />
             <ChevronRight v-else class="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      <!-- Scrollable Chronicle Canvas -->
-      <div class="flex-1 relative overflow-hidden flex flex-col lc-paper-grid">
-        <div class="flex-1 overflow-y-auto p-3 md:p-3.5 ui-scrollbar">
-          <!-- Page Loading Cover (Zero Blur, Crisp Archival Plate) -->
+      <!-- 战绩卡片滚动区（平静纸面，无噪点网点） -->
+      <div class="flex-1 relative overflow-hidden flex flex-col bg-lc-canvas">
+        <div class="flex-1 overflow-y-auto p-3 ui-scrollbar">
+          <!-- 翻页加载遮罩（无模糊） -->
           <div
             v-if="isPageLoading && !isCloudSyncing"
             class="absolute inset-0 bg-lc-canvas/80 z-10 flex items-center justify-center"
           >
-            <div class="ui-card px-4 py-2.5 flex items-center gap-2.5">
+            <div class="ui-card lc-shadow-float px-4 py-2 flex items-center gap-2">
               <Loader2 class="w-4 h-4 text-lc-cobalt animate-spin" />
-              <span class="text-xs font-black text-lc-text">正在检索战绩档案...</span>
+              <span class="text-xs font-semibold text-lc-text">正在检索战绩档案...</span>
             </div>
           </div>
 
-          <!-- Empty State -->
+          <!-- 空列表状态 -->
           <div
             v-if="matches.length === 0 && !isPageLoading"
             class="h-full min-h-64 flex flex-col items-center justify-center text-center p-6"
           >
-            <div class="w-14 h-14 rounded-lg border-2 border-lc-ink bg-lc-surface lc-shadow-sm flex items-center justify-center mb-3 text-lc-muted">
-              <ScrollText class="w-7 h-7" />
+            <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-surface flex items-center justify-center mb-3 text-lc-muted">
+              <ScrollText class="w-5 h-5" />
             </div>
-            <span class="lc-kicker mb-1">NO MATCH RECORDS</span>
-            <p class="text-sm font-black text-lc-text">目前没有符合条件的战绩</p>
-            <p class="text-xs text-lc-muted mt-1 max-w-md">
+            <p class="text-sm font-bold text-lc-text">目前没有符合条件的战绩</p>
+            <p class="text-xs text-lc-muted mt-1 max-w-md leading-relaxed">
               {{ userStore.isHubMode ? '请放宽左侧筛选条件，或在桌面端同步更多历史战绩至云端。' : '您可以放宽筛选条件，或点击右上角向后翻页让引擎向服务器深度检索。' }}
             </p>
           </div>
 
-          <!-- Match Strip List -->
-          <div class="flex flex-col gap-2.5">
+          <!-- 战绩条目列表 -->
+          <div class="flex flex-col gap-2">
             <article
               v-for="(match, index) in matches"
               :key="`${match.platform_id}_${match.game_id}`"
-              class="rounded-[10px] border-2 border-lc-ink bg-lc-surface lc-shadow-sm overflow-hidden transition-colors"
+              class="rounded-[6px] border border-lc-ink bg-lc-surface overflow-hidden transition-colors"
             >
-              <!-- Collapsed Summary Strip -->
+              <!-- 折叠态战绩行 -->
               <div
                 class="relative flex items-center flex-wrap 2xl:flex-nowrap py-2.5 pl-4 pr-2.5 xl:pr-3 2xl:pr-4 gap-2 xl:gap-2.5 2xl:gap-4 cursor-pointer transition-colors"
                 :class="expandedIndex === index ? 'bg-lc-surface-alt' : 'hover:bg-lc-surface-alt'"
                 @click="toggleExpand(index, match)"
               >
-                <!-- Left Win / Loss Ink Stripe -->
+                <!-- 左侧胜负细色条 -->
                 <div
-                  class="absolute left-0 top-0 bottom-0 w-2 border-r-2 border-lc-ink"
+                  class="absolute left-0 top-0 bottom-0 w-[3px]"
                   :class="match.win ? 'bg-lc-sage' : 'bg-lc-vermilion'"
                 ></div>
 
-                <!-- Column 1: Outcome & Queue Meta -->
+                <!-- 列 1：胜负与模式时长 -->
                 <div class="flex flex-col w-20 shrink-0">
-                  <div class="flex items-baseline gap-1.5">
-                    <span
-                      class="font-black text-sm tracking-tight"
-                      :class="match.win ? 'text-lc-sage' : 'text-lc-vermilion'"
-                    >
-                      {{ match.win ? '胜利' : '失败' }}
-                    </span>
-                    <span
-                      class="text-[9px] font-black lc-tabular uppercase"
-                      :class="match.win ? 'text-lc-sage' : 'text-lc-vermilion'"
-                    >
-                      {{ match.win ? 'WIN' : 'LOSS' }}
-                    </span>
-                  </div>
-                  <span class="text-lc-text-secondary text-[11px] font-bold truncate mt-0.5">
+                  <span
+                    class="font-bold text-sm tracking-tight"
+                    :class="match.win ? 'text-lc-sage' : 'text-lc-vermilion'"
+                  >
+                    {{ match.win ? '胜利' : '失败' }}
+                  </span>
+                  <span class="text-lc-text-secondary text-[11px] font-medium truncate mt-0.5">
                     {{ getQueueName(match.queue_id, match.game_mode) }}
                   </span>
-                  <div class="w-8 h-[1.5px] bg-lc-ink-subtle my-1"></div>
+                  <div class="w-6 h-px bg-lc-ink-subtle my-1"></div>
                   <span class="text-lc-muted text-[10px] lc-tabular">{{ formatTimeAgo(match.game_creation) }}</span>
-                  <span class="text-lc-text-secondary text-[10px] font-bold lc-tabular">
+                  <span class="text-lc-text-secondary text-[10px] font-medium lc-tabular">
                     {{ formatDuration(match.game_duration) }}
                   </span>
                 </div>
 
-                <!-- Column 2: Champion Portrait + Spells + Runes -->
+                <!-- 列 2：英雄头像 + 召唤师技能 + 符文 -->
                 <div class="flex items-center gap-1 shrink-0">
                   <div class="relative shrink-0">
-                    <div class="w-10 h-10 rounded-lg border-2 border-lc-ink bg-lc-recessed overflow-hidden">
+                    <div class="w-10 h-10 rounded-[5px] border border-lc-ink bg-lc-recessed overflow-hidden">
                       <img
                         :src="gameDataService.getChampionIcon(match.champion_id)"
                         class="w-full h-full object-cover"
@@ -310,14 +300,14 @@
                       />
                     </div>
                     <span
-                      class="absolute -bottom-1 -right-1 bg-lc-ochre text-lc-ochre-ink text-[9px] font-black lc-tabular px-1 py-px rounded border-[1.5px] border-lc-ink leading-none"
+                      class="absolute -bottom-1 -right-1 bg-lc-ochre text-lc-ochre-ink text-[9px] font-bold lc-tabular px-1 py-px rounded-[3px] border border-lc-ink leading-none"
                     >
                       {{ match.champ_level }}
                     </span>
                   </div>
 
                   <div v-if="match.spell1_id" class="flex flex-col gap-0.5 shrink-0">
-                    <div class="w-4.5 h-4.5 rounded border-[1.5px] border-lc-ink bg-lc-recessed overflow-hidden flex items-center justify-center">
+                    <div class="w-4.5 h-4.5 rounded-[3px] border border-lc-ink-subtle bg-lc-recessed overflow-hidden flex items-center justify-center">
                       <img
                         v-if="gameDataService.getSpellIcon(match.spell1_id)"
                         :src="gameDataService.getSpellIcon(match.spell1_id)"
@@ -325,7 +315,7 @@
                         @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
                       />
                     </div>
-                    <div class="w-4.5 h-4.5 rounded border-[1.5px] border-lc-ink bg-lc-recessed overflow-hidden flex items-center justify-center">
+                    <div class="w-4.5 h-4.5 rounded-[3px] border border-lc-ink-subtle bg-lc-recessed overflow-hidden flex items-center justify-center">
                       <img
                         v-if="gameDataService.getSpellIcon(match.spell2_id)"
                         :src="gameDataService.getSpellIcon(match.spell2_id)"
@@ -336,7 +326,7 @@
                   </div>
 
                   <div v-if="match.perk0" class="flex flex-col gap-0.5 shrink-0">
-                    <div class="w-4.5 h-4.5 rounded-full border-[1.5px] border-lc-ink bg-lc-recessed overflow-hidden flex items-center justify-center">
+                    <div class="w-4.5 h-4.5 rounded-full border border-lc-ink-subtle bg-lc-recessed overflow-hidden flex items-center justify-center">
                       <img
                         v-if="gameDataService.getPerkIcon(match.perk0)"
                         :src="gameDataService.getPerkIcon(match.perk0)"
@@ -344,7 +334,7 @@
                         @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
                       />
                     </div>
-                    <div class="w-4.5 h-4.5 rounded-full border-[1.5px] border-lc-ink-subtle bg-lc-recessed overflow-hidden flex items-center justify-center">
+                    <div class="w-4.5 h-4.5 rounded-full border border-lc-ink-subtle bg-lc-recessed overflow-hidden flex items-center justify-center">
                       <img
                         v-if="gameDataService.getPerkIcon(match.perk_sub_style)"
                         :src="gameDataService.getPerkIcon(match.perk_sub_style)"
@@ -355,57 +345,56 @@
                   </div>
                 </div>
 
-                <!-- Column 3: KDA Plate -->
+                <!-- 列 3：KDA -->
                 <div class="flex flex-col w-21 2xl:w-24 items-center text-center shrink-0">
-                  <div class="text-sm 2xl:text-[15px] font-black text-lc-text lc-tabular tracking-tight">
+                  <div class="text-sm 2xl:text-[15px] font-bold text-lc-text lc-tabular tracking-tight">
                     <span>{{ match.kills }}</span>
-                    <span class="text-lc-ink-subtle font-normal mx-0.5">/</span>
+                    <span class="text-lc-muted font-normal mx-0.5">/</span>
                     <span class="text-lc-vermilion">{{ match.deaths }}</span>
-                    <span class="text-lc-ink-subtle font-normal mx-0.5">/</span>
+                    <span class="text-lc-muted font-normal mx-0.5">/</span>
                     <span>{{ match.assists }}</span>
                   </div>
                   <span
-                    class="mt-0.5 px-1.5 py-0.5 rounded border text-[10px] font-black lc-tabular leading-none"
+                    class="mt-0.5 text-[11px] font-semibold lc-tabular"
                     :class="
                       Number(match.kda || 0) >= 4
-                        ? 'bg-lc-sage-soft text-lc-sage border-lc-sage'
+                        ? 'text-lc-sage'
                         : Number(match.kda || 0) >= 3
-                          ? 'bg-lc-cobalt-soft text-lc-cobalt border-lc-cobalt'
-                          : 'bg-lc-recessed text-lc-muted border-lc-ink-subtle'
+                          ? 'text-lc-cobalt'
+                          : 'text-lc-muted'
                     "
                   >
                     {{ Number(match.kda || 0).toFixed(2) }} KDA
                   </span>
                 </div>
 
-                <!-- Column 4: Combat Micro-Metrics -->
-                <div class="hidden 2xl:flex flex-col w-28 text-[11px] gap-1 border-l-[1.5px] border-lc-ink-subtle pl-3 shrink-0">
+                <!-- 列 4：战斗微指标（宽屏展示） -->
+                <div class="hidden 2xl:flex flex-col w-28 text-[11px] gap-1 border-l border-lc-ink-subtle pl-3 shrink-0">
                   <div class="flex justify-between items-center">
-                    <span class="text-lc-muted font-semibold">参团率</span>
-                    <span class="font-black text-lc-vermilion lc-tabular">
+                    <span class="text-lc-muted">参团率</span>
+                    <span class="font-semibold text-lc-vermilion lc-tabular">
                       {{ Math.round((match.kill_participation_rate || 0) * 100) }}%
                     </span>
                   </div>
                   <div class="flex justify-between items-center">
-                    <span class="text-lc-muted font-semibold">视野分</span>
-                    <span class="font-bold text-lc-text lc-tabular">{{ match.vision_score || 0 }}</span>
+                    <span class="text-lc-muted">视野分</span>
+                    <span class="font-semibold text-lc-text lc-tabular">{{ match.vision_score || 0 }}</span>
                   </div>
                   <div class="flex justify-between items-center">
-                    <span class="text-lc-muted font-semibold">总补刀</span>
-                    <span class="font-bold text-lc-text lc-tabular">
+                    <span class="text-lc-muted">总补刀</span>
+                    <span class="font-semibold text-lc-text lc-tabular">
                       {{ (match.total_minions_killed || 0) + (match.neutral_minions_killed || 0) }}
                     </span>
                   </div>
                 </div>
 
-                <!-- Column 5: Item Grid -->
+                <!-- 列 5：6+1 装备格 -->
                 <div class="flex items-center gap-0.5 ml-auto shrink-0">
                   <div class="grid grid-cols-3 sm:grid-cols-6 gap-0.5">
                     <div
                       v-for="i in 6"
                       :key="i"
-                      class="w-6 h-6 2xl:w-6.5 2xl:h-6.5 rounded border-[1.5px] overflow-hidden shrink-0"
-                      :class="match[`item${i - 1}`] ? 'border-lc-ink bg-lc-recessed' : 'border-lc-ink-subtle bg-lc-recessed'"
+                      class="w-6 h-6 2xl:w-6.5 2xl:h-6.5 rounded-[4px] border border-lc-ink-subtle bg-lc-recessed overflow-hidden shrink-0"
                     >
                       <img
                         v-if="match[`item${i - 1}`]"
@@ -416,8 +405,8 @@
                     </div>
                   </div>
                   <div
-                    class="w-6 h-6 2xl:w-6.5 2xl:h-6.5 rounded-full border-[1.5px] overflow-hidden shrink-0 ml-0.5"
-                    :class="match.item6 ? 'border-lc-ink bg-lc-ochre-soft' : 'border-lc-ink-subtle bg-lc-recessed'"
+                    class="w-6 h-6 2xl:w-6.5 2xl:h-6.5 rounded-full border overflow-hidden shrink-0 ml-0.5 bg-lc-recessed"
+                    :class="match.item6 ? 'border-lc-ochre/70' : 'border-lc-ink-subtle'"
                   >
                     <img
                       v-if="match.item6"
@@ -428,32 +417,30 @@
                   </div>
                 </div>
 
-                <!-- Column 6: Expand Indicator -->
-                <div
-                  class="w-6 h-6 rounded-md border-[1.5px] border-lc-ink bg-lc-surface flex items-center justify-center text-lc-text shrink-0 transition-transform duration-200"
-                  :class="{ 'rotate-180 bg-lc-cobalt text-lc-cobalt-ink': expandedIndex === index }"
-                >
-                  <ChevronDown class="w-3.5 h-3.5" />
-                </div>
+                <!-- 列 6：展开指示 -->
+                <ChevronDown
+                  class="w-4 h-4 text-lc-muted shrink-0 transition-transform duration-200"
+                  :class="{ 'rotate-180 text-lc-cobalt': expandedIndex === index }"
+                />
               </div>
 
-              <!-- Expanded Match Dossier Drawer -->
+              <!-- 展开态对局详情 -->
               <transition name="match-expand">
                 <div
                   v-if="expandedIndex === index"
-                  class="border-t-2 border-lc-ink bg-lc-surface-alt p-3 md:p-3.5 flex flex-col gap-3"
+                  class="border-t border-lc-ink-subtle bg-lc-surface-alt p-3 md:p-3.5 flex flex-col gap-3"
                 >
-                  <!-- Sub-Tabs & Timeline Controls -->
-                  <div class="flex items-center justify-between flex-wrap gap-2 pb-3 border-b-2 border-lc-ink-subtle">
-                    <div class="flex items-center flex-wrap gap-2">
+                  <!-- 详情切换栏与时间线控制 -->
+                  <div class="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-lc-ink-subtle">
+                    <div class="flex items-center flex-wrap gap-1.5">
                       <button
                         type="button"
                         @click="detailTab = 'scoreboard'"
-                        class="px-3 py-1 rounded-md text-xs font-extrabold border-2 border-lc-ink transition-all cursor-pointer"
+                        class="px-2.5 py-1 rounded-[4px] text-xs font-semibold border transition-colors cursor-pointer"
                         :class="
                           detailTab === 'scoreboard'
-                            ? 'bg-lc-cobalt text-lc-cobalt-ink lc-shadow-sm'
-                            : 'bg-lc-surface text-lc-text-secondary hover:bg-lc-recessed'
+                            ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt'
+                            : 'bg-lc-surface text-lc-text-secondary border-lc-ink-subtle hover:border-lc-ink hover:text-lc-text'
                         "
                       >
                         全员对局面板 ({{ expandedDetail?.participants.length || 1 }}人)
@@ -461,11 +448,11 @@
                       <button
                         type="button"
                         @click="detailTab = 'metrics'"
-                        class="px-3 py-1 rounded-md text-xs font-extrabold border-2 border-lc-ink transition-all cursor-pointer"
+                        class="px-2.5 py-1 rounded-[4px] text-xs font-semibold border transition-colors cursor-pointer"
                         :class="
                           detailTab === 'metrics'
-                            ? 'bg-lc-cobalt text-lc-cobalt-ink lc-shadow-sm'
-                            : 'bg-lc-surface text-lc-text-secondary hover:bg-lc-recessed'
+                            ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt'
+                            : 'bg-lc-surface text-lc-text-secondary border-lc-ink-subtle hover:border-lc-ink hover:text-lc-text'
                         "
                       >
                         个人全部指标
@@ -474,11 +461,11 @@
                         v-if="expandedDetail?.timeline && expandedDetail.timeline.frames.length >= 2"
                         type="button"
                         @click="detailTab = 'timeline'"
-                        class="px-3 py-1 rounded-md text-xs font-extrabold border-2 border-lc-ink transition-all cursor-pointer inline-flex items-center gap-1.5"
+                        class="px-2.5 py-1 rounded-[4px] text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1"
                         :class="
                           detailTab === 'timeline'
-                            ? 'bg-lc-cobalt text-lc-cobalt-ink lc-shadow-sm'
-                            : 'bg-lc-surface text-lc-text-secondary hover:bg-lc-recessed'
+                            ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt'
+                            : 'bg-lc-surface text-lc-text-secondary border-lc-ink-subtle hover:border-lc-ink hover:text-lc-text'
                         "
                       >
                         <TrendingUp class="w-3.5 h-3.5" />
@@ -489,7 +476,7 @@
                     <div class="flex items-center flex-wrap gap-2 text-[11px]">
                       <span
                         v-if="expandedDetail?.match_info.game_version"
-                        class="lc-badge lc-tabular"
+                        class="text-lc-muted lc-tabular"
                       >
                         v{{ expandedDetail.match_info.game_version }}
                       </span>
@@ -515,16 +502,16 @@
                     </div>
                   </div>
 
-                  <!-- Loading Expanded Detail -->
+                  <!-- 详情加载中 -->
                   <div
                     v-if="isDetailLoading"
-                    class="py-8 flex items-center justify-center gap-2 text-xs font-bold text-lc-muted"
+                    class="py-8 flex items-center justify-center gap-2 text-xs font-medium text-lc-muted"
                   >
                     <Loader2 class="w-4 h-4 animate-spin text-lc-cobalt" />
                     <span>正在加载完整对局数据...</span>
                   </div>
 
-                  <!-- Tab 1: 10-Player Blue vs. Red Scoreboard -->
+                  <!-- Tab 1：10人蓝红双方战绩面板 -->
                   <div
                     v-else-if="detailTab === 'scoreboard' && expandedDetail"
                     class="grid grid-cols-1 gap-3"
@@ -532,40 +519,36 @@
                     <section
                       v-for="teamGroup in groupedParticipants"
                       :key="teamGroup.teamId"
-                      class="rounded-lg border-2 border-lc-ink overflow-hidden bg-lc-surface"
+                      class="rounded-[6px] border border-lc-ink-subtle overflow-hidden bg-lc-surface"
                     >
-                      <!-- Team Header Bar -->
+                      <!-- 阵营顶条 -->
                       <div
-                        class="px-3 py-2 border-b-2 border-lc-ink flex flex-wrap items-center justify-between gap-2"
-                        :class="
-                          teamGroup.teamId === 100
-                            ? 'bg-lc-cobalt-soft text-lc-cobalt'
-                            : 'bg-lc-vermilion-soft text-lc-vermilion'
-                        "
+                        class="px-3 py-2 border-b border-lc-ink-subtle flex flex-wrap items-center justify-between gap-2"
+                        :class="teamGroup.teamId === 100 ? 'bg-lc-cobalt-soft' : 'bg-lc-vermilion-soft'"
                       >
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-2 text-xs">
                           <span
-                            class="px-2 py-0.5 rounded border-[1.5px] border-lc-ink text-[10px] font-black tracking-wider uppercase"
-                            :class="
-                              teamGroup.teamId === 100
-                                ? 'bg-lc-cobalt text-lc-cobalt-ink'
-                                : 'bg-lc-vermilion text-lc-vermilion-ink'
-                            "
+                            class="w-2 h-2 rounded-[2px] shrink-0"
+                            :class="teamGroup.teamId === 100 ? 'bg-lc-cobalt' : 'bg-lc-vermilion'"
+                          ></span>
+                          <span
+                            class="font-bold"
+                            :class="teamGroup.teamId === 100 ? 'text-lc-cobalt' : 'text-lc-vermilion'"
                           >
-                            {{ teamGroup.teamId === 100 ? '蓝色方 · BLUE' : teamGroup.teamId === 200 ? '红色方 · RED' : `队伍 ${teamGroup.teamId}` }}
+                            {{ teamGroup.teamId === 100 ? '蓝色方' : teamGroup.teamId === 200 ? '红色方' : `队伍 ${teamGroup.teamId}` }}
                           </span>
                           <span
                             class="lc-badge"
-                            :class="teamGroup.win ? 'lc-badge-solid-sage' : 'lc-badge-solid-vermilion'"
+                            :class="teamGroup.win ? 'lc-badge-sage' : 'lc-badge-vermilion'"
                           >
                             {{ teamGroup.win ? '胜利' : '失败' }}
                           </span>
                         </div>
 
-                        <div class="flex items-center flex-wrap gap-3 text-[11px] font-bold lc-tabular text-lc-text">
-                          <span>击杀 <strong>{{ teamGroup.totalKills }}</strong></span>
-                          <span>经济 <strong>{{ formatCompact(teamGroup.totalGold) }}</strong></span>
-                          <span>总伤 <strong>{{ formatCompact(teamGroup.totalDamage) }}</strong></span>
+                        <div class="flex items-center flex-wrap gap-3 text-[11px] text-lc-text-secondary lc-tabular">
+                          <span>击杀 <strong class="text-lc-text">{{ teamGroup.totalKills }}</strong></span>
+                          <span>经济 <strong class="text-lc-text">{{ formatCompact(teamGroup.totalGold) }}</strong></span>
+                          <span>总伤 <strong class="text-lc-text">{{ formatCompact(teamGroup.totalDamage) }}</strong></span>
                           <template v-if="teamGroup.teamObj">
                             <span class="hidden sm:inline text-lc-muted">
                               塔 {{ teamGroup.teamObj.tower?.kills || 0 }} · 龙 {{ teamGroup.teamObj.dragon?.kills || 0 }} · 男爵 {{ teamGroup.teamObj.baron?.kills || 0 }}
@@ -574,22 +557,22 @@
                         </div>
                       </div>
 
-                      <!-- Team Players List -->
-                      <div class="divide-y-[1.5px] divide-lc-ink-subtle">
+                      <!-- 队员列表（细线分隔） -->
+                      <div class="divide-y divide-lc-ink-subtle">
                         <div
                           v-for="p in teamGroup.players"
                           :key="p.puuid || p.participant_id"
                           class="px-2.5 py-2 flex flex-wrap xl:flex-nowrap items-center gap-1.5 2xl:gap-2.5 text-xs transition-colors"
                           :class="
                             p.puuid === userStore.currentViewPlayer?.puuid
-                              ? 'bg-lc-ochre-soft border-l-4 border-l-lc-ochre'
+                              ? 'bg-lc-ochre-soft/75 border-l-[3px] border-l-lc-ochre'
                               : 'hover:bg-lc-surface-alt'
                           "
                         >
-                          <!-- Champion + Name -->
+                          <!-- 英雄与玩家名 -->
                           <div class="flex items-center gap-1.5 min-w-28 flex-1">
                             <div class="relative shrink-0">
-                              <div class="w-7 h-7 rounded-md border-[1.5px] border-lc-ink bg-lc-recessed overflow-hidden">
+                              <div class="w-7 h-7 rounded-[4px] border border-lc-ink-subtle bg-lc-recessed overflow-hidden">
                                 <img
                                   :src="gameDataService.getChampionIcon(p.champion_id)"
                                   class="w-full h-full object-cover"
@@ -598,20 +581,20 @@
                               </div>
                               <span
                                 v-if="p.champ_level"
-                                class="absolute -bottom-1 -right-1 px-1 rounded border border-lc-ink bg-lc-surface text-lc-text text-[8px] font-black lc-tabular leading-tight"
+                                class="absolute -bottom-1 -right-1 px-1 rounded-[2px] border border-lc-ink-subtle bg-lc-surface text-lc-text text-[8px] font-bold lc-tabular leading-tight"
                               >
                                 {{ p.champ_level }}
                               </span>
                             </div>
 
                             <div class="min-w-0 flex-1">
-                              <div class="flex items-center gap-1 min-w-0">
-                                <span class="truncate font-extrabold text-lc-text text-[11px] 2xl:text-xs">
+                              <div class="flex items-center gap-1.5 min-w-0">
+                                <span class="truncate font-semibold text-lc-text text-[11px] 2xl:text-xs">
                                   {{ p.riot_id_game_name || p.summoner_name || '未知玩家' }}
                                 </span>
                                 <span
                                   v-if="p.puuid === userStore.currentViewPlayer?.puuid"
-                                  class="px-1 py-px rounded border border-lc-ink bg-lc-ochre text-lc-ochre-ink text-[8px] font-black shrink-0 leading-none"
+                                  class="text-[10px] font-semibold text-lc-ochre shrink-0"
                                 >
                                   当前
                                 </span>
@@ -627,23 +610,23 @@
 
                           <!-- KDA -->
                           <div class="w-15 2xl:w-18 text-center shrink-0 lc-tabular">
-                            <div class="font-black text-lc-text text-[11px]">
+                            <div class="font-semibold text-lc-text text-[11px]">
                               {{ p.kills }}/<span class="text-lc-vermilion">{{ p.deaths }}</span>/{{ p.assists }}
                             </div>
-                            <div class="text-[9px] text-lc-muted font-bold">
+                            <div class="text-[9px] text-lc-muted">
                               {{ computePlayerKda(p) }} KDA
                             </div>
                           </div>
 
-                          <!-- Crisp Flat Ink-Bordered Damage Bar -->
+                          <!-- 扁平伤害条 -->
                           <div class="w-19 2xl:w-26 shrink-0">
                             <div class="flex items-center justify-between text-[10px] lc-tabular mb-0.5">
-                              <span class="text-lc-muted font-bold">伤</span>
-                              <span class="font-black text-lc-text">
+                              <span class="text-lc-muted">伤</span>
+                              <span class="font-semibold text-lc-text">
                                 {{ formatCompact(p.total_damage_dealt_to_champions || 0) }}
                               </span>
                             </div>
-                            <div class="h-2 w-full rounded-[3px] border-[1.5px] border-lc-ink bg-lc-recessed overflow-hidden">
+                            <div class="h-1.5 w-full rounded-[2px] border border-lc-ink-subtle bg-lc-recessed overflow-hidden">
                               <div
                                 class="h-full transition-all duration-300"
                                 :class="teamGroup.teamId === 100 ? 'bg-lc-cobalt' : 'bg-lc-vermilion'"
@@ -654,24 +637,23 @@
                             </div>
                           </div>
 
-                          <!-- Gold & CS -->
+                          <!-- 经济与补刀 -->
                           <div class="w-13 2xl:w-16 text-right shrink-0 lc-tabular">
-                            <div class="inline-flex items-center justify-end gap-1 text-[10px] 2xl:text-[11px] font-black text-lc-text">
-                              <span class="w-1.5 h-1.5 rounded-full bg-lc-ochre border border-lc-ink shrink-0"></span>
+                            <div class="inline-flex items-center justify-end gap-1 text-[10px] 2xl:text-[11px] font-semibold text-lc-text">
+                              <span class="w-1.5 h-1.5 rounded-full bg-lc-ochre shrink-0"></span>
                               <span>{{ formatCompact(p.gold_earned || 0) }}</span>
                             </div>
-                            <div class="text-[9px] 2xl:text-[10px] text-lc-muted font-bold">
+                            <div class="text-[9px] 2xl:text-[10px] text-lc-muted">
                               {{ (p.total_minions_killed || 0) + (p.neutral_minions_killed || 0) }} CS
                             </div>
                           </div>
 
-                          <!-- 6+1 Item Grid -->
+                          <!-- 6+1 装备格 -->
                           <div class="flex items-center gap-px 2xl:gap-0.5 shrink-0">
                             <div
                               v-for="slot in [0, 1, 2, 3, 4, 5]"
                               :key="slot"
-                              class="w-5 h-5 2xl:w-5.5 2xl:h-5.5 rounded-[3px] border overflow-hidden shrink-0"
-                              :class="p[`item${slot}`] > 0 ? 'border-lc-ink bg-lc-recessed' : 'border-lc-ink-subtle bg-lc-recessed'"
+                              class="w-5 h-5 2xl:w-5.5 2xl:h-5.5 rounded-[3px] border border-lc-ink-subtle bg-lc-recessed overflow-hidden shrink-0"
                             >
                               <img
                                 v-if="p[`item${slot}`] > 0"
@@ -681,8 +663,8 @@
                               />
                             </div>
                             <div
-                              class="w-5 h-5 2xl:w-5.5 2xl:h-5.5 rounded-full border overflow-hidden shrink-0 ml-0.5"
-                              :class="p.item6 > 0 ? 'border-lc-ink bg-lc-ochre-soft' : 'border-lc-ink-subtle bg-lc-recessed'"
+                              class="w-5 h-5 2xl:w-5.5 2xl:h-5.5 rounded-full border bg-lc-recessed overflow-hidden shrink-0 ml-0.5"
+                              :class="p.item6 > 0 ? 'border-lc-ochre/70' : 'border-lc-ink-subtle'"
                             >
                               <img
                                 v-if="p.item6 > 0"
@@ -697,7 +679,7 @@
                     </section>
                   </div>
 
-                  <!-- Tab 2: Personal All 215 Metrics -->
+                  <!-- Tab 2：个人全部 215 项指标 -->
                   <div
                     v-else-if="detailTab === 'metrics'"
                     class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"
@@ -707,9 +689,9 @@
                       :key="categoryName"
                       class="ui-card-flat p-3 bg-lc-surface flex flex-col gap-2"
                     >
-                      <div class="flex items-center justify-between border-b-[1.5px] border-lc-ink-subtle pb-1.5">
-                        <h4 class="lc-kicker text-lc-text">{{ categoryName }}</h4>
-                        <span class="text-[10px] font-bold text-lc-muted lc-tabular">{{ metrics.length }}</span>
+                      <div class="flex items-center justify-between border-b border-lc-ink-subtle pb-1.5">
+                        <h4 class="text-xs font-semibold text-lc-text">{{ categoryName }}</h4>
+                        <span class="text-[10px] text-lc-muted lc-tabular">{{ metrics.length }}</span>
                       </div>
                       <div class="grid grid-cols-2 gap-x-3 gap-y-1.5">
                         <div
@@ -718,13 +700,13 @@
                           class="flex justify-between items-center gap-1 text-[11px]"
                         >
                           <span class="text-lc-muted truncate" :title="item.label">{{ item.label }}</span>
-                          <span class="font-bold text-lc-text lc-tabular shrink-0">{{ formatValue(item.val) }}</span>
+                          <span class="font-semibold text-lc-text lc-tabular shrink-0">{{ formatValue(item.val) }}</span>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  <!-- Tab 3: Timeline Gold Diff Curve & Key Events -->
+                  <!-- Tab 3：时间线经济差与关键事件 -->
                   <div
                     v-else-if="detailTab === 'timeline' && expandedDetail?.timeline"
                     class="flex flex-col gap-3"
@@ -733,12 +715,12 @@
                       <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
                         <div class="flex items-center gap-2">
                           <TrendingUp class="w-4 h-4 text-lc-cobalt" />
-                          <span class="text-xs font-black text-lc-text">全队经济差走势（蓝方视角）</span>
+                          <span class="text-xs font-bold text-lc-text">全队经济差走势（蓝方视角）</span>
                         </div>
-                        <div class="flex items-center gap-2 text-[10px] font-bold lc-tabular">
-                          <span class="text-lc-cobalt">▲ 蓝方领先</span>
-                          <span class="text-lc-ink-subtle">|</span>
-                          <span class="text-lc-vermilion">▼ 红方领先</span>
+                        <div class="flex items-center gap-2 text-[11px] font-medium">
+                          <span class="text-lc-cobalt">蓝方领先</span>
+                          <span class="text-lc-ink-subtle">/</span>
+                          <span class="text-lc-vermilion">红方领先</span>
                         </div>
                       </div>
                       <div class="relative h-52 w-full">
@@ -748,8 +730,8 @@
 
                     <div v-if="timelineHighlights.length > 0" class="ui-card-flat p-3.5 bg-lc-surface">
                       <div class="flex items-center justify-between mb-2">
-                        <span class="lc-kicker text-lc-text">关键节奏事件 · KEY EVENTS</span>
-                        <span class="text-[10px] font-bold text-lc-muted lc-tabular">
+                        <span class="text-xs font-semibold text-lc-text">关键节奏事件</span>
+                        <span class="text-[11px] text-lc-muted lc-tabular">
                           共 {{ expandedDetail.timeline.key_events.length }} 项
                         </span>
                       </div>
@@ -757,10 +739,10 @@
                         <span
                           v-for="(ev, evIdx) in timelineHighlights"
                           :key="evIdx"
-                          class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border-[1.5px] text-[11px] font-bold"
+                          class="lc-badge"
                           :class="ev.toneClass"
                         >
-                          <span class="lc-tabular font-black">{{ ev.minute }}m</span>
+                          <span class="lc-tabular font-bold">{{ ev.minute }}m</span>
                           <span>{{ ev.label }}</span>
                         </span>
                       </div>
@@ -773,18 +755,18 @@
 
           <div
             v-if="serverExhausted && matches.length > 0 && currentPage === totalPages"
-            class="py-5 text-center"
+            class="py-5 text-center text-xs text-lc-muted"
           >
-            <span class="lc-badge lc-tabular">— 服务器中已无更多符合当前条件的记录 —</span>
+            — 服务器中已无更多符合当前条件的记录 —
           </div>
         </div>
 
-        <!-- Floating Cloud Syncing Indicator (Zero Blur, Crisp Ink Frame) -->
+        <!-- 浮动云端同步提示（柔和浮影，零模糊） -->
         <div
           v-if="isCloudSyncing"
-          class="absolute bottom-5 left-1/2 -translate-x-1/2 bg-lc-cobalt text-lc-cobalt-ink border-2 border-lc-ink text-xs font-black px-4 py-2 rounded-lg lc-shadow flex items-center gap-2 z-20 pointer-events-none"
+          class="absolute bottom-5 left-1/2 -translate-x-1/2 bg-lc-surface text-lc-text border border-lc-ink text-xs font-semibold px-4 py-2 rounded-[6px] lc-shadow-float flex items-center gap-2 z-20 pointer-events-none"
         >
-          <Loader2 class="w-3.5 h-3.5 animate-spin" />
+          <Loader2 class="w-3.5 h-3.5 animate-spin text-lc-cobalt" />
           <span>引擎正在向云端搜索更早的战绩...</span>
         </div>
       </div>
@@ -948,8 +930,8 @@ const timelineOption = computed(() => {
         smooth: false,
         symbol: 'circle',
         symbolSize: 6,
-        lineStyle: { width: 2.5, color: '#2558A8' },
-        areaStyle: { opacity: 0.16, color: '#2558A8' },
+        lineStyle: { width: 2, color: '#2C5FA8' },
+        areaStyle: { opacity: 0.14, color: '#2C5FA8' },
         data: frames.map((f) => f.gold_diff_blue),
       },
     ],
@@ -982,10 +964,10 @@ const timelineHighlights = computed(() => {
         label = e.building_type === 'INHIBITOR_BUILDING' ? '摧毁水晶' : '摧毁防御塔';
       }
       const toneClass = isBlue
-        ? 'bg-lc-cobalt-soft text-lc-cobalt border-lc-cobalt'
+        ? 'lc-badge-cobalt'
         : isRed
-          ? 'bg-lc-vermilion-soft text-lc-vermilion border-lc-vermilion'
-          : 'bg-lc-ochre-soft text-lc-text border-lc-ochre';
+          ? 'lc-badge-vermilion'
+          : 'lc-badge-ochre';
       return { minute, label, toneClass };
     });
 });

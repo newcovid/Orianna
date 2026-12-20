@@ -58,7 +58,10 @@ export interface CloudSyncStatus {
 const CONFIG_KEY = 'orianna_hub_sync_config_v1';
 const LEGACY_MATCH_QUEUE_KEY = 'orianna_hub_sync_queue_matches_v1';
 const REMOTE_SERVERS_URL_KEY = 'orianna_remote_sgp_servers_url';
-const DEFAULT_HUB_URL = 'https://mchaut.top/orianna';
+export const DEFAULT_HUB_URL = 'https://orianna.mchaut.top';
+const LEGACY_HUB_URL = 'https://mchaut.top/orianna';
+export const DEFAULT_REMOTE_SERVERS_URL = `${DEFAULT_HUB_URL}/api/v1/meta/servers`;
+const LEGACY_REMOTE_SERVERS_URL = `${LEGACY_HUB_URL}/api/v1/meta/servers`;
 
 function extractErrorMessage(err: unknown, fallback: string): string {
     if (typeof err === 'string' && err.trim()) return err;
@@ -75,13 +78,27 @@ function loadConfig(): CloudSyncConfig {
         const raw = localStorage.getItem(CONFIG_KEY);
         if (raw) {
             const parsed = JSON.parse(raw);
-            return {
+            let hubUrl = String(parsed.hubUrl || DEFAULT_HUB_URL).trim().replace(/\/+$/, '');
+            let migrated = false;
+            if (hubUrl.toLowerCase() === LEGACY_HUB_URL) {
+                hubUrl = DEFAULT_HUB_URL;
+                migrated = true;
+            }
+            const cfg: CloudSyncConfig = {
                 enabled: Boolean(parsed.enabled),
-                hubUrl: String(parsed.hubUrl || DEFAULT_HUB_URL).replace(/\/+$/, ''),
+                hubUrl,
                 pat: String(parsed.pat || '').trim(),
                 autoSyncMatches: parsed.autoSyncMatches !== false,
                 autoSyncTimelines: parsed.autoSyncTimelines !== false,
             };
+            if (migrated) {
+                try {
+                    localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+                } catch {
+                    // Best-effort persistence of migrated URL
+                }
+            }
+            return cfg;
         }
     } catch {
         // Use default
@@ -175,8 +192,21 @@ export class CloudSyncService {
     }
 
     private syncRemoteServersPointer(): void {
-        if (this.config.hubUrl.startsWith('https://')) {
-            localStorage.setItem(REMOTE_SERVERS_URL_KEY, `${this.config.hubUrl}/api/v1/meta/servers`);
+        try {
+            if (this.config.enabled) {
+                const targetUrl = this.config.hubUrl.startsWith('https://')
+                    ? `${this.config.hubUrl}/api/v1/meta/servers`
+                    : DEFAULT_REMOTE_SERVERS_URL;
+                localStorage.setItem(REMOTE_SERVERS_URL_KEY, targetUrl);
+                return;
+            }
+            // Upgrade any stale pointer left by previous subpath installs.
+            const existing = localStorage.getItem(REMOTE_SERVERS_URL_KEY);
+            if (existing && existing.trim().replace(/\/+$/, '').toLowerCase() === LEGACY_REMOTE_SERVERS_URL) {
+                localStorage.setItem(REMOTE_SERVERS_URL_KEY, DEFAULT_REMOTE_SERVERS_URL);
+            }
+        } catch {
+            // Ignore storage errors
         }
     }
 

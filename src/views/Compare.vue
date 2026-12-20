@@ -1,30 +1,30 @@
 <!-- src/views/Compare.vue -->
 <template>
   <div class="h-full flex flex-col gap-3.5 min-h-0">
-    <!-- Top Control Bar: Framed Global Filters + Sync Action -->
-    <section class="ui-card px-3.5 py-3 shrink-0 relative z-30 overflow-visible flex flex-wrap items-center justify-between gap-3">
+    <!-- 顶部控制台：全局筛选与对比池同步 -->
+    <section class="ui-card px-4 py-2.5 shrink-0 relative z-30 overflow-visible flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2.5 filter-dropdown-container">
-        <!-- Global Filter Master Toggle -->
-        <div class="flex items-center gap-2 pr-3 sm:border-r-2 sm:border-lc-ink-subtle">
-          <Filter class="w-4 h-4 text-lc-cobalt shrink-0" />
-          <span class="text-xs font-black tracking-wide text-lc-text whitespace-nowrap">全局筛选</span>
+        <!-- 全局筛选总开关 -->
+        <div class="flex items-center gap-2 pr-3 sm:border-r sm:border-lc-ink-subtle">
+          <Filter class="w-3.5 h-3.5 text-lc-cobalt shrink-0" />
+          <span class="text-xs font-semibold text-lc-text whitespace-nowrap">全局筛选</span>
           <button
             type="button"
             role="switch"
             :aria-checked="isGlobalFilterEnabled"
             @click="isGlobalFilterEnabled = !isGlobalFilterEnabled"
-            class="relative inline-flex h-5.5 w-10 items-center rounded-md border-2 border-lc-ink transition-colors cursor-pointer shrink-0"
+            class="relative inline-flex h-5 w-9 items-center rounded-[4px] border border-lc-ink transition-colors cursor-pointer shrink-0"
             :class="isGlobalFilterEnabled ? 'bg-lc-cobalt' : 'bg-lc-recessed'"
             title="开启以覆盖图表原生筛选规则"
           >
             <span
-              class="inline-block h-3.5 w-3.5 rounded-[3px] border-[1.5px] border-lc-ink bg-lc-surface transition-transform"
-              :class="isGlobalFilterEnabled ? 'translate-x-4.5' : 'translate-x-0.5'"
+              class="inline-block h-3.5 w-3.5 rounded-[2px] border border-lc-ink bg-lc-surface transition-transform"
+              :class="isGlobalFilterEnabled ? 'translate-x-4' : 'translate-x-0.5'"
             />
           </button>
         </div>
 
-        <!-- Multi-Select: Queue Filter -->
+        <!-- 多选：模式筛选器 -->
         <div class="relative w-36">
           <button
             type="button"
@@ -46,16 +46,16 @@
           <transition name="fade-down">
             <div
               v-show="activeDropdown === 'queue'"
-              class="absolute top-full left-0 mt-1.5 w-52 bg-lc-surface border-2 border-lc-ink rounded-[10px] lc-shadow-lg z-50 max-h-68 overflow-hidden flex flex-col"
+              class="absolute top-full left-0 mt-1.5 w-52 bg-lc-surface border border-lc-ink rounded-[6px] lc-shadow-float z-50 max-h-68 overflow-hidden flex flex-col"
             >
-              <div class="px-3 py-1.5 bg-lc-surface-alt border-b-2 border-lc-ink flex items-center justify-between shrink-0">
-                <span class="lc-kicker">模式多选</span>
-                <span class="text-[10px] font-black lc-tabular text-lc-cobalt">
+              <div class="px-3 py-1.5 bg-lc-surface-alt border-b border-lc-ink-subtle flex items-center justify-between shrink-0 text-xs">
+                <span class="font-medium text-lc-text-secondary">模式多选</span>
+                <span class="text-[11px] font-semibold lc-tabular text-lc-cobalt">
                   {{ globalFilters.queueId?.length || 0 }}
                 </span>
               </div>
-              <div class="p-1.5 overflow-y-auto ui-scrollbar flex flex-col gap-0.5">
-                <label class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-recessed rounded-md cursor-pointer transition-colors">
+              <div class="p-1 overflow-y-auto ui-scrollbar flex flex-col gap-0.5">
+                <label class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-surface-alt rounded-[4px] cursor-pointer transition-colors">
                   <input
                     type="checkbox"
                     class="sr-only"
@@ -63,18 +63,18 @@
                     @change="globalFilters.queueId = []"
                   />
                   <span
-                    class="w-4 h-4 rounded-[3px] border-2 border-lc-ink flex items-center justify-center shrink-0 transition-colors"
-                    :class="(globalFilters.queueId?.length || 0) === 0 ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                    class="w-3.5 h-3.5 rounded-[3px] border border-lc-ink flex items-center justify-center shrink-0 transition-colors"
+                    :class="(globalFilters.queueId?.length || 0) === 0 ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt' : 'bg-lc-surface'"
                   >
-                    <Check v-if="(globalFilters.queueId?.length || 0) === 0" class="w-3 h-3" :stroke-width="3" />
+                    <Check v-if="(globalFilters.queueId?.length || 0) === 0" class="w-2.5 h-2.5" :stroke-width="3" />
                   </span>
-                  <span class="font-black">全部模式</span>
+                  <span class="font-semibold">全部模式</span>
                 </label>
-                <div class="h-[1.5px] bg-lc-ink-subtle my-1 mx-1.5"></div>
+                <div class="h-px bg-lc-ink-subtle my-1 mx-1.5"></div>
                 <label
                   v-for="(name, id) in QUEUE_TYPES"
                   :key="id"
-                  class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-recessed rounded-md cursor-pointer transition-colors"
+                  class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-surface-alt rounded-[4px] cursor-pointer transition-colors"
                 >
                   <input
                     type="checkbox"
@@ -83,19 +83,19 @@
                     v-model="globalFilters.queueId"
                   />
                   <span
-                    class="w-4 h-4 rounded-[3px] border-2 border-lc-ink flex items-center justify-center shrink-0 transition-colors"
-                    :class="globalFilters.queueId?.includes(Number(id)) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                    class="w-3.5 h-3.5 rounded-[3px] border border-lc-ink flex items-center justify-center shrink-0 transition-colors"
+                    :class="globalFilters.queueId?.includes(Number(id)) ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt' : 'bg-lc-surface'"
                   >
-                    <Check v-if="globalFilters.queueId?.includes(Number(id))" class="w-3 h-3" :stroke-width="3" />
+                    <Check v-if="globalFilters.queueId?.includes(Number(id))" class="w-2.5 h-2.5" :stroke-width="3" />
                   </span>
-                  <span class="truncate font-semibold">{{ name }}</span>
+                  <span class="truncate">{{ name }}</span>
                 </label>
               </div>
             </div>
           </transition>
         </div>
 
-        <!-- Multi-Select: Position Filter -->
+        <!-- 多选：分路筛选器 -->
         <div class="relative w-36">
           <button
             type="button"
@@ -117,16 +117,16 @@
           <transition name="fade-down">
             <div
               v-show="activeDropdown === 'position'"
-              class="absolute top-full left-0 mt-1.5 w-48 bg-lc-surface border-2 border-lc-ink rounded-[10px] lc-shadow-lg z-50 max-h-68 overflow-hidden flex flex-col"
+              class="absolute top-full left-0 mt-1.5 w-48 bg-lc-surface border border-lc-ink rounded-[6px] lc-shadow-float z-50 max-h-68 overflow-hidden flex flex-col"
             >
-              <div class="px-3 py-1.5 bg-lc-surface-alt border-b-2 border-lc-ink flex items-center justify-between shrink-0">
-                <span class="lc-kicker">分路多选</span>
-                <span class="text-[10px] font-black lc-tabular text-lc-cobalt">
+              <div class="px-3 py-1.5 bg-lc-surface-alt border-b border-lc-ink-subtle flex items-center justify-between shrink-0 text-xs">
+                <span class="font-medium text-lc-text-secondary">分路多选</span>
+                <span class="text-[11px] font-semibold lc-tabular text-lc-cobalt">
                   {{ globalFilters.position?.length || 0 }}
                 </span>
               </div>
-              <div class="p-1.5 overflow-y-auto ui-scrollbar flex flex-col gap-0.5">
-                <label class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-recessed rounded-md cursor-pointer transition-colors">
+              <div class="p-1 overflow-y-auto ui-scrollbar flex flex-col gap-0.5">
+                <label class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-surface-alt rounded-[4px] cursor-pointer transition-colors">
                   <input
                     type="checkbox"
                     class="sr-only"
@@ -134,18 +134,18 @@
                     @change="globalFilters.position = []"
                   />
                   <span
-                    class="w-4 h-4 rounded-[3px] border-2 border-lc-ink flex items-center justify-center shrink-0 transition-colors"
-                    :class="(globalFilters.position?.length || 0) === 0 ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                    class="w-3.5 h-3.5 rounded-[3px] border border-lc-ink flex items-center justify-center shrink-0 transition-colors"
+                    :class="(globalFilters.position?.length || 0) === 0 ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt' : 'bg-lc-surface'"
                   >
-                    <Check v-if="(globalFilters.position?.length || 0) === 0" class="w-3 h-3" :stroke-width="3" />
+                    <Check v-if="(globalFilters.position?.length || 0) === 0" class="w-2.5 h-2.5" :stroke-width="3" />
                   </span>
-                  <span class="font-black">全部分路</span>
+                  <span class="font-semibold">全部分路</span>
                 </label>
-                <div class="h-[1.5px] bg-lc-ink-subtle my-1 mx-1.5"></div>
+                <div class="h-px bg-lc-ink-subtle my-1 mx-1.5"></div>
                 <label
                   v-for="(name, key) in POSITION_TYPES"
                   :key="key"
-                  class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-recessed rounded-md cursor-pointer transition-colors"
+                  class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-surface-alt rounded-[4px] cursor-pointer transition-colors"
                 >
                   <input
                     type="checkbox"
@@ -154,19 +154,19 @@
                     v-model="globalFilters.position"
                   />
                   <span
-                    class="w-4 h-4 rounded-[3px] border-2 border-lc-ink flex items-center justify-center shrink-0 transition-colors"
-                    :class="globalFilters.position?.includes(String(key)) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                    class="w-3.5 h-3.5 rounded-[3px] border border-lc-ink flex items-center justify-center shrink-0 transition-colors"
+                    :class="globalFilters.position?.includes(String(key)) ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt' : 'bg-lc-surface'"
                   >
-                    <Check v-if="globalFilters.position?.includes(String(key))" class="w-3 h-3" :stroke-width="3" />
+                    <Check v-if="globalFilters.position?.includes(String(key))" class="w-2.5 h-2.5" :stroke-width="3" />
                   </span>
-                  <span class="truncate font-semibold">{{ name }}</span>
+                  <span class="truncate">{{ name }}</span>
                 </label>
               </div>
             </div>
           </transition>
         </div>
 
-        <!-- Multi-Select: Champion Filter (with Search) -->
+        <!-- 多选：英雄筛选器（带搜索） -->
         <div class="relative w-44">
           <button
             type="button"
@@ -188,9 +188,9 @@
           <transition name="fade-down">
             <div
               v-show="activeDropdown === 'champion'"
-              class="absolute top-full left-0 mt-1.5 w-60 bg-lc-surface border-2 border-lc-ink rounded-[10px] lc-shadow-lg z-50 max-h-80 flex flex-col overflow-hidden"
+              class="absolute top-full left-0 mt-1.5 w-60 bg-lc-surface border border-lc-ink rounded-[6px] lc-shadow-float z-50 max-h-80 flex flex-col overflow-hidden"
             >
-              <div class="p-2 border-b-2 border-lc-ink shrink-0 bg-lc-surface-alt">
+              <div class="p-2 border-b border-lc-ink-subtle shrink-0 bg-lc-surface-alt">
                 <div class="relative">
                   <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-lc-muted pointer-events-none" />
                   <input
@@ -202,8 +202,8 @@
                   />
                 </div>
               </div>
-              <div class="p-1.5 overflow-y-auto ui-scrollbar flex-1 flex flex-col gap-0.5">
-                <label class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-recessed rounded-md cursor-pointer transition-colors">
+              <div class="p-1 overflow-y-auto ui-scrollbar flex-1 flex flex-col gap-0.5">
+                <label class="flex items-center gap-2.5 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-surface-alt rounded-[4px] cursor-pointer transition-colors">
                   <input
                     type="checkbox"
                     class="sr-only"
@@ -211,18 +211,18 @@
                     @change="globalFilters.championId = []"
                   />
                   <span
-                    class="w-4 h-4 rounded-[3px] border-2 border-lc-ink flex items-center justify-center shrink-0 transition-colors"
-                    :class="(globalFilters.championId?.length || 0) === 0 ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                    class="w-3.5 h-3.5 rounded-[3px] border border-lc-ink flex items-center justify-center shrink-0 transition-colors"
+                    :class="(globalFilters.championId?.length || 0) === 0 ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt' : 'bg-lc-surface'"
                   >
-                    <Check v-if="(globalFilters.championId?.length || 0) === 0" class="w-3 h-3" :stroke-width="3" />
+                    <Check v-if="(globalFilters.championId?.length || 0) === 0" class="w-2.5 h-2.5" :stroke-width="3" />
                   </span>
-                  <span class="font-black">全部英雄</span>
+                  <span class="font-semibold">全部英雄</span>
                 </label>
-                <div class="h-[1.5px] bg-lc-ink-subtle my-1 mx-1.5"></div>
+                <div class="h-px bg-lc-ink-subtle my-1 mx-1.5"></div>
                 <label
                   v-for="champ in filteredChampions"
                   :key="champ.id"
-                  class="flex items-center gap-2 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-recessed rounded-md cursor-pointer transition-colors"
+                  class="flex items-center gap-2 px-2.5 py-1.5 text-xs text-lc-text hover:bg-lc-surface-alt rounded-[4px] cursor-pointer transition-colors"
                 >
                   <input
                     type="checkbox"
@@ -231,17 +231,17 @@
                     v-model="globalFilters.championId"
                   />
                   <span
-                    class="w-4 h-4 rounded-[3px] border-2 border-lc-ink flex items-center justify-center shrink-0 transition-colors"
-                    :class="globalFilters.championId?.includes(champ.id) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                    class="w-3.5 h-3.5 rounded-[3px] border border-lc-ink flex items-center justify-center shrink-0 transition-colors"
+                    :class="globalFilters.championId?.includes(champ.id) ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-cobalt' : 'bg-lc-surface'"
                   >
-                    <Check v-if="globalFilters.championId?.includes(champ.id)" class="w-3 h-3" :stroke-width="3" />
+                    <Check v-if="globalFilters.championId?.includes(champ.id)" class="w-2.5 h-2.5" :stroke-width="3" />
                   </span>
                   <img
                     :src="gameDataService.getChampionIcon(champ.id)"
-                    class="w-5 h-5 rounded border border-lc-ink object-cover shrink-0 bg-lc-recessed"
+                    class="w-5 h-5 rounded-[3px] border border-lc-ink-subtle object-cover shrink-0 bg-lc-recessed"
                     @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
                   />
-                  <span class="truncate font-semibold">{{ champ.name }}</span>
+                  <span class="truncate">{{ champ.name }}</span>
                 </label>
                 <div v-if="filteredChampions.length === 0" class="text-center py-4 text-xs text-lc-muted">
                   无匹配结果
@@ -251,19 +251,19 @@
           </transition>
         </div>
 
-        <!-- Quick Clear Active Filters -->
+        <!-- 一键清空筛选 -->
         <button
           v-if="isGlobalFilterEnabled && hasActiveGlobalFilters"
           type="button"
           @click="clearGlobalFilters"
-          class="px-2.5 py-1.5 rounded-lg border-[1.5px] border-lc-ink bg-lc-surface-alt hover:bg-lc-vermilion-soft hover:text-lc-vermilion text-xs font-bold text-lc-muted transition-colors inline-flex items-center gap-1 cursor-pointer"
+          class="px-2.5 py-1.5 rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt hover:bg-lc-vermilion-soft hover:text-lc-vermilion hover:border-lc-vermilion/40 text-xs font-medium text-lc-text-secondary transition-colors inline-flex items-center gap-1 cursor-pointer"
         >
           <X class="w-3.5 h-3.5" />
           <span>清空</span>
         </button>
       </div>
 
-      <!-- Right: Sync Compare Pool Button -->
+      <!-- 右侧：同步对比池按钮 -->
       <div class="flex items-center shrink-0">
         <button
           type="button"
@@ -277,44 +277,43 @@
       </div>
     </section>
 
-    <!-- Compared-Players Ribbon -->
+    <!-- 当前对比玩家队列带 -->
     <section
       v-if="userStore.comparePool.length > 0"
-      class="ui-card-flat px-3.5 py-2.5 bg-lc-surface-alt shrink-0 flex flex-wrap items-center justify-between gap-2.5"
+      class="ui-card-flat px-3.5 py-2 bg-lc-surface shrink-0 flex flex-wrap items-center justify-between gap-2.5"
     >
       <div class="flex flex-wrap items-center gap-2 min-w-0">
-        <div class="flex items-center gap-1.5 pr-1">
+        <div class="flex items-center gap-1.5 pr-1 text-xs">
           <Swords class="w-3.5 h-3.5 text-lc-cobalt shrink-0" />
-          <span class="lc-kicker text-lc-text">对比序列</span>
-          <span class="lc-badge lc-badge-solid-cobalt lc-tabular">{{ userStore.comparePool.length }}</span>
+          <span class="font-semibold text-lc-text-secondary">对比队列</span>
+          <span class="text-lc-muted lc-tabular">({{ userStore.comparePool.length }})</span>
         </div>
 
         <div
           v-for="(player, idx) in userStore.comparePool"
           :key="player.puuid"
-          class="inline-flex items-center gap-2 pl-2 pr-1.5 py-1 rounded-lg bg-lc-surface border-[1.5px] border-lc-ink lc-shadow-sm max-w-56"
+          class="inline-flex items-center gap-2 pl-2 pr-1 py-1 rounded-[4px] bg-lc-surface-alt border border-lc-ink-subtle max-w-56"
         >
-          <!-- Series Color Swatch matching ECharts Ligne Claire palette -->
           <span
-            class="w-2.5 h-2.5 rounded-[2px] border border-lc-ink shrink-0"
+            class="w-2 h-2 rounded-[2px] shrink-0"
             :class="SERIES_SWATCH_CLASSES[idx % SERIES_SWATCH_CLASSES.length]"
           ></span>
           <img
             :src="gameDataService.getProfileIcon(player.profileIconId)"
             :alt="player.gameName"
-            class="w-5 h-5 rounded border border-lc-ink object-cover shrink-0"
+            class="w-5 h-5 rounded-[3px] border border-lc-ink-subtle object-cover shrink-0"
             @error="(e) => (e.target as HTMLImageElement).src = gameDataService.getProfileIcon(0)"
           />
           <div class="flex items-baseline gap-1 min-w-0">
-            <span class="text-xs font-extrabold text-lc-text truncate">{{ player.gameName }}</span>
-            <span v-if="player.tagLine" class="text-[10px] font-bold text-lc-muted lc-tabular shrink-0">
+            <span class="text-xs font-semibold text-lc-text truncate">{{ player.gameName }}</span>
+            <span v-if="player.tagLine" class="text-[10px] text-lc-muted lc-tabular shrink-0">
               #{{ player.tagLine }}
             </span>
           </div>
           <button
             type="button"
             @click="userStore.toggleComparePlayer(player)"
-            class="w-5 h-5 rounded flex items-center justify-center text-lc-muted hover:bg-lc-vermilion-soft hover:text-lc-vermilion transition-colors shrink-0 cursor-pointer"
+            class="w-5 h-5 rounded-[3px] flex items-center justify-center text-lc-muted hover:bg-lc-vermilion-soft hover:text-lc-vermilion transition-colors shrink-0 cursor-pointer"
             title="移出对比池"
           >
             <X class="w-3 h-3" />
@@ -326,53 +325,41 @@
         v-if="isGlobalFilterEnabled && hasActiveGlobalFilters"
         class="lc-badge lc-badge-ochre shrink-0"
       >
-        全局筛选覆盖中
+        全局筛选生效中
       </span>
     </section>
 
-    <!-- State 0: Database Not Ready -->
+    <!-- 状态 0：数据库未就绪 -->
     <div
       v-if="!isDbReady"
-      class="flex-1 flex flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-lc-ink lc-paper-grid p-8 text-center relative overflow-hidden"
+      class="flex-1 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-lc-ink-subtle bg-lc-surface p-8 text-center"
     >
-      <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lc-ink pointer-events-none"></div>
-
-      <div class="w-12 h-12 rounded-lg border-2 border-lc-ink bg-lc-surface lc-shadow-sm flex items-center justify-center mb-3">
-        <Loader2 class="w-6 h-6 animate-spin text-lc-cobalt" />
+      <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-surface-alt flex items-center justify-center mb-3">
+        <Loader2 class="w-5 h-5 animate-spin text-lc-cobalt" />
       </div>
-      <span class="lc-kicker mb-1">ENGINE INITIALIZATION</span>
-      <span class="text-sm font-black text-lc-text">正在唤醒本地数据库分析引擎...</span>
+      <span class="text-sm font-semibold text-lc-text">正在唤醒本地数据库分析引擎...</span>
     </div>
 
-    <!-- State 1: Empty Compare Pool -->
+    <!-- 状态 1：对比池为空 -->
     <div
       v-else-if="userStore.comparePool.length === 0"
-      class="flex-1 flex flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-lc-ink lc-paper-grid p-8 text-center relative overflow-hidden"
+      class="flex-1 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-lc-ink-subtle bg-lc-surface p-8 text-center"
     >
-      <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lc-ink pointer-events-none"></div>
-      <div class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lc-ink pointer-events-none"></div>
-
-      <div class="w-14 h-14 rounded-lg border-2 border-lc-ink bg-lc-cobalt-soft text-lc-cobalt lc-shadow-sm flex items-center justify-center mb-3.5">
-        <Users class="w-7 h-7" />
+      <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-cobalt-soft text-lc-cobalt flex items-center justify-center mb-3">
+        <Users class="w-5 h-5" />
       </div>
-      <span class="lc-kicker mb-1">COMPARE POOL EMPTY</span>
-      <span class="font-black text-base text-lc-text mb-1">多维数据对比池为空</span>
-      <span class="text-xs text-lc-muted max-w-md">
+      <span class="font-bold text-sm text-lc-text mb-1">多维数据对比池为空</span>
+      <span class="text-xs text-lc-muted max-w-md leading-relaxed">
         请从右侧侧边栏的“{{ userStore.isHubMode ? '云端已入库玩家' : '好友列表 / 全服检索' }}”中将两位及以上召唤师加入对比池
       </span>
     </div>
 
-    <!-- State 2: Active Comparison Plugin Grid -->
+    <!-- 状态 2：图表对比网格 -->
     <div v-else class="flex-1 flex flex-col min-h-0 relative">
       <div
         v-show="sortedComparePlugins.length > 0"
         ref="gridRef"
-        class="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 content-start overflow-y-auto ui-scrollbar pb-6 pr-1.5"
+        class="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 content-start overflow-y-auto ui-scrollbar pb-6 pr-1"
       >
         <div
           v-for="plugin in sortedComparePlugins"
@@ -390,21 +377,15 @@
         </div>
       </div>
 
-      <!-- State 3: No Compare Plugins Enabled -->
+      <!-- 状态 3：未启用对比图表 -->
       <div
         v-show="sortedComparePlugins.length === 0"
-        class="flex-1 flex flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-lc-ink lc-paper-grid p-8 text-center relative overflow-hidden"
+        class="flex-1 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-lc-ink-subtle bg-lc-surface p-8 text-center"
       >
-        <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lc-ink pointer-events-none"></div>
-        <div class="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lc-ink pointer-events-none"></div>
-        <div class="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lc-ink pointer-events-none"></div>
-        <div class="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lc-ink pointer-events-none"></div>
-
-        <div class="w-13 h-13 rounded-lg border-2 border-lc-ink bg-lc-plum-soft text-lc-plum lc-shadow-sm flex items-center justify-center mb-3">
-          <Layers class="w-6 h-6" />
+        <div class="w-11 h-11 rounded-[6px] border border-lc-ink-subtle bg-lc-plum-soft text-lc-plum flex items-center justify-center mb-3">
+          <Layers class="w-5 h-5" />
         </div>
-        <span class="lc-kicker mb-1">NO COMPARE PLATES</span>
-        <span class="font-black text-base text-lc-text mb-1">暂无支持对比的图表</span>
+        <span class="font-bold text-sm text-lc-text mb-1">暂无支持对比的图表</span>
         <span class="text-xs text-lc-muted max-w-sm">请前往“创意工坊”启用允许挂载在“多人对比”页面的图表</span>
       </div>
     </div>
@@ -484,7 +465,6 @@ const clearGlobalFilters = () => {
   globalFilters.championId = [];
 };
 
-// 下拉面板独立状态管理
 const activeDropdown = ref<'queue' | 'position' | 'champion' | null>(null);
 const champSearch = ref('');
 
@@ -591,10 +571,10 @@ const initSortable = () => {
   if (!gridRef.value || sortableInstance) return;
 
   sortableInstance = new Sortable(gridRef.value, {
-    animation: 220,
+    animation: 200,
     handle: '.drag-handle',
     ghostClass: 'opacity-45',
-    dragClass: 'lc-shadow-lg',
+    dragClass: 'lc-shadow-float',
     forceFallback: true,
     fallbackClass: 'scale-[1.01]',
     onEnd: () => {
@@ -658,10 +638,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .fade-down-enter-active, .fade-down-leave-active {
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.14s ease, transform 0.14s ease;
 }
 .fade-down-enter-from, .fade-down-leave-to {
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateY(-4px);
 }
 </style>

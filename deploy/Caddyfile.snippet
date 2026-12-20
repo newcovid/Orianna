@@ -1,20 +1,15 @@
-# Phase A (active while orianna.mchaut.top awaits datacenter whitelist):
-# Insert inside `mchaut.top { ... }` before the default `handle { reverse_proxy halo:8090 }`:
-#
-#   redir /orianna /orianna/ 308
-#   handle_path /orianna/* {
-#       request_body {
-#           max_size 16MB
-#       }
-#       reverse_proxy orianna-hub:3850
-#   }
-#
-# Phase B (seamless migration once orianna.mchaut.top passes whitelist):
-# Rebuild with `VITE_BASE_PATH=/`, set `ORIANNA_PUBLIC_BASE_URL=https://orianna.mchaut.top`,
-# and replace the subpath block with:
+# Primary standalone site block for Orianna Hub (VITE_BASE_PATH=/):
 orianna.mchaut.top {
 	request_body {
 		max_size 16MB
 	}
 	reverse_proxy orianna-hub:3850
 }
+
+# Legacy subpath 308 redirect inside `mchaut.top { ... }` (before default fallback)
+# so older `/orianna/*` bookmarks and shared links seamlessly resolve to the subdomain:
+#
+#   redir /orianna https://orianna.mchaut.top/ 308
+#   handle_path /orianna/* {
+#       redir https://orianna.mchaut.top{uri} 308
+#   }

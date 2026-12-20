@@ -1,6 +1,7 @@
 // src/assets/ligne-claire.ts
-// Ligne Claire (欧漫清晰线条 · Hergé / Moebius / Tintin / Sable)
-// Design tokens, flat archival palette, ECharts theme helper, and geometric comic ornaments.
+// Refined Editorial Ligne Claire v2 (Hergé / Moebius / Chants of Sennaar)
+// Uniform 1px warm-ink hairlines, sunlit limestone paper & calm Moebius night ink,
+// mineral flat chart palette, ECharts theme helper, and delicate geometric ornaments.
 
 export interface LigneClaireTokens {
     canvas: string;
@@ -10,6 +11,8 @@ export interface LigneClaireTokens {
     ink: string;
     inkStrong: string;
     inkSubtle: string;
+    shadowPaper: string;
+    shadowFloat: string;
     shadowInk: string;
     text: string;
     textSecondary: string;
@@ -32,81 +35,69 @@ export interface LigneClaireTokens {
 
 export const LIGNE_CLAIRE_PALETTE: Record<'light' | 'dark', LigneClaireTokens> = {
     light: {
-        canvas: '#F4EFE4',
-        surface: '#FFFDF8',
-        surfaceAlt: '#F9F5EB',
+        canvas: '#F3EDE0',
+        surface: '#FCF9F2',
+        surfaceAlt: '#F6F1E5',
         recessed: '#EAE2D2',
-        ink: '#18181B',
-        inkStrong: '#18181B',
-        inkSubtle: '#C9C0AC',
-        shadowInk: '#18181B',
-        text: '#18181B',
-        textSecondary: '#3E3B36',
-        muted: '#57534E',
-        cobalt: '#2558A8',
-        cobaltSoft: '#E3ECF8',
-        vermilion: '#D14932',
-        vermilionSoft: '#FBE6E1',
-        ochre: '#D99429',
-        ochreSoft: '#FBF0D9',
-        sage: '#27855E',
-        sageSoft: '#E0F2EA',
-        plum: '#6B5597',
-        plumSoft: '#EEE9F7',
-        teal: '#2A8C96',
-        tealSoft: '#E0F1F3',
-        gridLine: '#CFC6B3',
-        axisLine: '#18181B',
+        ink: '#35302A',
+        inkStrong: '#231F1B',
+        inkSubtle: '#DDD4C3',
+        shadowPaper: '0 1px 0 rgba(35, 31, 27, 0.08)',
+        shadowFloat: '3px 3px 0 rgba(35, 31, 27, 0.14)',
+        shadowInk: 'rgba(35, 31, 27, 0.14)',
+        text: '#231F1B',
+        textSecondary: '#5B544A',
+        muted: '#8A8174',
+        cobalt: '#2C5FA8',
+        cobaltSoft: '#E8EFF8',
+        vermilion: '#C84B31',
+        vermilionSoft: '#F8E8E3',
+        ochre: '#C48324',
+        ochreSoft: '#F7EEDB',
+        sage: '#2A7E5A',
+        sageSoft: '#E4F1EA',
+        plum: '#68528C',
+        plumSoft: '#EEEAF5',
+        teal: '#2C828C',
+        tealSoft: '#E3F0F1',
+        gridLine: '#DDD4C3',
+        axisLine: '#35302A',
     },
     dark: {
-        canvas: '#141821',
-        surface: '#1D2330',
-        surfaceAlt: '#232A3A',
-        recessed: '#10141C',
-        ink: '#D8CEBC',
-        inkStrong: '#EAE3D2',
-        inkSubtle: '#3E475B',
-        shadowInk: '#090B10',
-        text: '#F4EFE4',
-        textSecondary: '#D4CEC2',
-        muted: '#A39E93',
-        cobalt: '#5B93E6',
-        cobaltSoft: '#1B2A42',
-        vermilion: '#EF6F59',
-        vermilionSoft: '#381F20',
-        ochre: '#EBB04D',
-        ochreSoft: '#332A18',
-        sage: '#42B883',
-        sageSoft: '#163027',
-        plum: '#9B85C9',
-        plumSoft: '#27223B',
-        teal: '#4AB3BD',
-        tealSoft: '#162E33',
-        gridLine: '#333C4F',
-        axisLine: '#D8CEBC',
+        canvas: '#141820',
+        surface: '#1B212C',
+        surfaceAlt: '#202735',
+        recessed: '#10141B',
+        ink: '#3A4458',
+        inkStrong: '#54627D',
+        inkSubtle: '#283041',
+        shadowPaper: '0 1px 0 rgba(0, 0, 0, 0.28)',
+        shadowFloat: '3px 3px 0 rgba(0, 0, 0, 0.40)',
+        shadowInk: 'rgba(0, 0, 0, 0.40)',
+        text: '#EDE7DB',
+        textSecondary: '#A7A094',
+        muted: '#726D65',
+        cobalt: '#6296DF',
+        cobaltSoft: '#1B293E',
+        vermilion: '#E5745D',
+        vermilionSoft: '#332022',
+        ochre: '#DFAA4F',
+        ochreSoft: '#2F281B',
+        sage: '#4BB583',
+        sageSoft: '#172E26',
+        plum: '#9D88C4',
+        plumSoft: '#262238',
+        teal: '#4FB0BA',
+        tealSoft: '#172D32',
+        gridLine: '#283041',
+        axisLine: '#3A4458',
     },
 };
 
 export const LIGNE_CLAIRE_CHART_PALETTE: Record<'light' | 'dark', readonly string[]> = {
-    light: ['#2558A8', '#D14932', '#27855E', '#D99429', '#6B5597', '#2A8C96'],
-    dark: ['#5B93E6', '#EF6F59', '#42B883', '#EBB04D', '#9B85C9', '#4AB3BD'],
+    light: ['#2C5FA8', '#C84B31', '#2A7E5A', '#C48324', '#68528C', '#2C828C'],
+    dark: ['#6296DF', '#E5745D', '#4BB583', '#DFAA4F', '#9D88C4', '#4FB0BA'],
 };
-
-/** Route dossier plate numbers for comic-strip architectural headers */
-export const LC_ROUTE_PLATES: Record<string, { code: string; subtitle: string }> = {
-    '/': { code: 'PL.01', subtitle: 'DOSSIER OVERVIEW' },
-    '/history': { code: 'PL.02', subtitle: 'MATCH CHRONICLE' },
-    '/compare': { code: 'PL.03', subtitle: 'MULTI-AGENT BENCHMARK' },
-    '/plugins': { code: 'PL.04', subtitle: 'ATELIER WORKSHOP' },
-    '/settings': { code: 'PL.05', subtitle: 'CONTROL CALIBRATION' },
-};
-
-export function getRoutePlate(path: string): { code: string; subtitle: string } {
-    if (path.startsWith('/plugins/editor')) {
-        return { code: 'PL.04B', subtitle: 'BLUEPRINT ENGINE' };
-    }
-    return LC_ROUTE_PLATES[path] || { code: 'PL.00', subtitle: 'ORIANNA ARCHIVE' };
-}
 
 export function isDarkTheme(): boolean {
     return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -122,32 +113,41 @@ export function getLigneClaireChartPalette(isDark = isDarkTheme()): string[] {
 
 /**
  * Harmonizes legacy Tailwind/SaaS hex accents inside existing plugin JSON manifests
- * into flat archival Ligne Claire inks while leaving custom bespoke colors untouched.
+ * into sunlit mineral Ligne Claire inks while leaving custom bespoke colors untouched.
  */
-const LEGACY_COLOR_BUCKETS: Record<string, keyof Pick<LigneClaireTokens, 'cobalt' | 'vermilion' | 'sage' | 'ochre' | 'plum' | 'teal'>> = {
+const LEGACY_COLOR_BUCKETS: Record<
+    string,
+    keyof Pick<LigneClaireTokens, 'cobalt' | 'vermilion' | 'sage' | 'ochre' | 'plum' | 'teal'>
+> = {
     '#3b82f6': 'cobalt',
     '#2563eb': 'cobalt',
     '#6366f1': 'cobalt',
     '#4f46e5': 'cobalt',
     '#0ea5e9': 'cobalt',
     '#38bdf8': 'cobalt',
+    '#2558a8': 'cobalt',
     '#ef4444': 'vermilion',
     '#dc2626': 'vermilion',
     '#f43f5e': 'vermilion',
     '#e11d48': 'vermilion',
     '#ec4899': 'vermilion',
+    '#d14932': 'vermilion',
     '#10b981': 'sage',
     '#059669': 'sage',
     '#22c55e': 'sage',
     '#16a34a': 'sage',
+    '#27855e': 'sage',
     '#f59e0b': 'ochre',
     '#d97706': 'ochre',
     '#eab308': 'ochre',
+    '#d99429': 'ochre',
     '#8b5cf6': 'plum',
     '#7c3aed': 'plum',
     '#a855f7': 'plum',
+    '#6b5597': 'plum',
     '#14b8a6': 'teal',
     '#06b6d4': 'teal',
+    '#2a8c96': 'teal',
 };
 
 export function harmonizeLigneClaireColor(
@@ -167,8 +167,7 @@ export function harmonizeLigneClaireColor(
 }
 
 /**
- * Safe deep clone for ECharts option trees that preserves formatter functions
- * (unlike JSON.parse(JSON.stringify(...)), which silently drops function callbacks).
+ * Safe deep clone for ECharts option trees that preserves formatter functions.
  */
 export function cloneChartOption<T>(value: T): T {
     if (value === null || typeof value !== 'object') return value;
@@ -184,11 +183,10 @@ export function cloneChartOption<T>(value: T): T {
 }
 
 /**
- * Applies uniform Ligne Claire visual treatment to any ECharts option object:
- * - Flat archival palette (never glossy gradients)
- * - Crisp ink borders on bars, pie slices, scatter dots, and tooltips
- * - Clean dashed drafting gridlines and solid ink axis rules
- * - Zero Gaussian blur / drop shadow glow
+ * Applies serene Refined Editorial Ligne Claire v2 treatment to any ECharts option:
+ * - Sunlit mineral flat palette
+ * - Delicate 1px hairline ink outlines on bars, pie slices, markers, and tooltips
+ * - Gentle translucent floating tooltip shadow (no heavy black brick, no blur)
  */
 export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any {
     if (!rawOption) return rawOption;
@@ -222,39 +220,41 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
             transitionDuration: 0.12,
             backgroundColor: tokens.surface,
             borderColor: tokens.ink,
-            borderWidth: 2,
-            borderRadius: 6,
+            borderWidth: 1,
+            borderRadius: 4,
             padding: [8, 12],
             textStyle: {
                 color: tokens.text,
                 fontFamily: sansFont,
                 fontSize: 12,
-                fontWeight: 600,
+                fontWeight: 500,
                 ...(cleanTooltip.textStyle || {}),
             },
-            extraCssText: `box-shadow: 3px 3px 0px ${tokens.shadowInk}; backdrop-filter: none;`,
+            extraCssText: `box-shadow: ${tokens.shadowFloat}; backdrop-filter: none;`,
         };
         if (opt.tooltip.axisPointer) {
             opt.tooltip.axisPointer = {
                 ...opt.tooltip.axisPointer,
                 lineStyle: {
                     color: tokens.ink,
-                    width: 1.5,
+                    width: 1,
                     type: 'dashed',
                     ...(opt.tooltip.axisPointer.lineStyle || {}),
                 },
                 crossStyle: {
                     color: tokens.ink,
-                    width: 1.5,
+                    width: 1,
                     type: 'dashed',
                     ...(opt.tooltip.axisPointer.crossStyle || {}),
                 },
                 label: {
-                    backgroundColor: tokens.ink,
-                    color: isDark ? tokens.canvas : tokens.surface,
+                    backgroundColor: tokens.surfaceAlt,
+                    borderColor: tokens.ink,
+                    borderWidth: 1,
+                    color: tokens.text,
                     fontFamily: monoFont,
-                    fontWeight: 700,
-                    borderRadius: 4,
+                    fontWeight: 600,
+                    borderRadius: 3,
                     ...(opt.tooltip.axisPointer.label || {}),
                 },
             };
@@ -265,15 +265,15 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
         const legends = Array.isArray(opt.legend) ? opt.legend : [opt.legend];
         legends.forEach((leg: any) => {
             leg.icon = leg.icon === 'circle' || !leg.icon ? 'roundRect' : leg.icon;
-            leg.itemWidth = leg.itemWidth ?? 12;
-            leg.itemHeight = leg.itemHeight ?? 8;
+            leg.itemWidth = leg.itemWidth ?? 11;
+            leg.itemHeight = leg.itemHeight ?? 7;
             leg.itemGap = leg.itemGap ?? 14;
             leg.textStyle = {
                 ...(leg.textStyle || {}),
-                color: tokens.muted,
+                color: tokens.textSecondary,
                 fontFamily: sansFont,
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 500,
             };
             leg.pageTextStyle = { color: tokens.muted };
             leg.pageIconColor = tokens.ink;
@@ -289,7 +289,7 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
     );
 
     if (isCartesian) {
-        opt.grid = { top: 36, bottom: 28, left: 16, right: 18, containLabel: true, ...opt.grid };
+        opt.grid = { top: 32, bottom: 26, left: 14, right: 16, containLabel: true, ...opt.grid };
 
         const applyAxisStyle = (axisObj: any, isYAxis: boolean) => {
             if (!axisObj) return;
@@ -300,7 +300,7 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
                     color: tokens.muted,
                     fontFamily: monoFont,
                     fontSize: 11,
-                    fontWeight: 600,
+                    fontWeight: 500,
                 };
                 a.axisLine = {
                     show: true,
@@ -308,14 +308,14 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
                     lineStyle: {
                         ...(a.axisLine?.lineStyle || {}),
                         color: tokens.axisLine,
-                        width: 1.5,
+                        width: 1,
                     },
                 };
                 a.axisTick = {
                     show: !isYAxis,
                     alignWithLabel: true,
-                    length: 4,
-                    lineStyle: { color: tokens.axisLine, width: 1.5 },
+                    length: 3,
+                    lineStyle: { color: tokens.axisLine, width: 1 },
                     ...(a.axisTick || {}),
                 };
                 a.splitLine = {
@@ -331,9 +331,9 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
                 if (a.nameTextStyle) {
                     a.nameTextStyle = {
                         ...a.nameTextStyle,
-                        color: tokens.text,
+                        color: tokens.textSecondary,
                         fontFamily: sansFont,
-                        fontWeight: 700,
+                        fontWeight: 600,
                         fontSize: 11,
                     };
                 }
@@ -349,26 +349,26 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
     if (opt.radar) {
         const radars = Array.isArray(opt.radar) ? opt.radar : [opt.radar];
         const styledRadars = radars.map((r: any) => ({
-            radius: '52%',
+            radius: '50%',
             center: ['50%', '48%'],
             shape: 'polygon',
             axisNameGap: 6,
             ...r,
             axisName: {
                 fontSize: 10.5,
-                fontWeight: 700,
+                fontWeight: 600,
                 width: 56,
                 overflow: 'break',
                 ...(r.axisName || {}),
-                color: tokens.text,
+                color: tokens.textSecondary,
                 fontFamily: sansFont,
             },
             axisLine: {
                 ...(r.axisLine || {}),
                 lineStyle: {
                     ...(r.axisLine?.lineStyle || {}),
-                    color: tokens.inkSubtle,
-                    width: 1.5,
+                    color: tokens.gridLine,
+                    width: 1,
                 },
             },
             splitLine: {
@@ -376,7 +376,7 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
                 lineStyle: {
                     ...(r.splitLine?.lineStyle || {}),
                     color: tokens.gridLine,
-                    width: 1.25,
+                    width: 1,
                     type: 'dashed',
                 },
             },
@@ -384,8 +384,8 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
                 show: true,
                 areaStyle: {
                     color: isDark
-                        ? ['rgba(216, 206, 188, 0.02)', 'rgba(216, 206, 188, 0.055)']
-                        : ['rgba(24, 24, 27, 0.015)', 'rgba(24, 24, 27, 0.045)'],
+                        ? ['rgba(237, 231, 219, 0.015)', 'rgba(237, 231, 219, 0.035)']
+                        : ['rgba(53, 48, 42, 0.012)', 'rgba(53, 48, 42, 0.032)'],
                 },
             },
         }));
@@ -420,82 +420,82 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
                 next.itemStyle = {
                     ...(next.itemStyle || {}),
                     borderColor: tokens.ink,
-                    borderWidth: 1.5,
-                    borderRadius: [3, 3, 0, 0],
+                    borderWidth: 1,
+                    borderRadius: [2, 2, 0, 0],
                     shadowBlur: 0,
                 };
             } else if (next.type === 'line') {
                 next.clip = false;
                 next.smooth = typeof next.smooth === 'boolean' ? next.smooth : 0.2;
                 next.symbol = next.symbol || 'circle';
-                next.symbolSize = next.symbolSize ?? 7;
+                next.symbolSize = next.symbolSize ?? 6;
                 next.lineStyle = {
-                    width: 2.5,
+                    width: 2,
                     ...(next.lineStyle || {}),
                 };
                 next.itemStyle = {
                     borderColor: tokens.ink,
-                    borderWidth: 1.5,
+                    borderWidth: 1,
                     ...(next.itemStyle || {}),
                     shadowBlur: 0,
                 };
                 if (next.areaStyle) {
                     next.areaStyle = {
                         ...next.areaStyle,
-                        opacity: Math.min(Number(next.areaStyle.opacity ?? 0.16), 0.18),
+                        opacity: Math.min(Number(next.areaStyle.opacity ?? 0.12), 0.14),
                     };
                 }
             } else if (next.type === 'scatter') {
                 next.clip = false;
-                next.symbolSize = next.symbolSize ?? 11;
+                next.symbolSize = next.symbolSize ?? 10;
                 next.itemStyle = {
                     ...(next.itemStyle || {}),
                     borderColor: tokens.ink,
-                    borderWidth: 1.5,
-                    opacity: 0.92,
+                    borderWidth: 1,
+                    opacity: 0.88,
                     shadowBlur: 0,
                     shadowOffsetY: 0,
                     shadowColor: 'transparent',
                 };
             } else if (next.type === 'pie') {
                 if (!next.radius) {
-                    next.radius = ['38%', '68%'];
+                    next.radius = ['38%', '66%'];
                     next.center = ['50%', '50%'];
                 }
                 next.itemStyle = {
                     ...(next.itemStyle || {}),
                     borderColor: tokens.ink,
-                    borderWidth: 2,
-                    borderRadius: 3,
+                    borderWidth: 1,
+                    borderRadius: 2,
                     shadowBlur: 0,
                     shadowColor: 'transparent',
                 };
                 next.label = {
-                    color: tokens.text,
+                    color: tokens.textSecondary,
                     fontFamily: sansFont,
                     fontSize: 11,
-                    fontWeight: 700,
+                    fontWeight: 500,
                     ...(next.label || {}),
                 };
                 next.labelLine = {
-                    lineStyle: { color: tokens.ink, width: 1.25 },
+                    lineStyle: { color: tokens.inkSubtle, width: 1 },
                     ...(next.labelLine || {}),
                 };
             } else if (next.type === 'radar') {
                 next.symbol = next.symbol || 'circle';
-                next.symbolSize = next.symbolSize ?? 6;
+                next.symbolSize = next.symbolSize ?? 5;
                 next.lineStyle = {
-                    width: 2.25,
+                    width: 2,
                     ...(next.lineStyle || {}),
                 };
                 next.itemStyle = {
                     borderColor: tokens.ink,
-                    borderWidth: 1.5,
+                    borderWidth: 1,
                     ...(next.itemStyle || {}),
                     shadowBlur: 0,
                 };
                 next.areaStyle = {
-                    opacity: 0.14,
+                    opacity: 0.13,
                     ...(next.areaStyle || {}),
                 };
                 if (!next.color && !opt.color?.length) {
@@ -511,11 +511,10 @@ export function applyLigneClaireChartTheme(rawOption: any, isDark: boolean): any
 }
 
 /**
- * Clean geometric Ligne Claire SVG ornaments & drafting stamps
- * (uniform stroke widths, zero gradients, zero blur).
+ * Delicate hairline Ligne Claire geometric ornaments for cover sheets (HubAuth / ShareView).
  */
 export const LIGNE_CLAIRE_ORNAMENTS = {
-    cornerTickSvg: `<svg viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2 16V2H16" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>`,
-    registrationMarkSvg: `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="6" stroke="currentColor" stroke-width="2"/><path d="M12 2V7M12 17V22M2 12H7M17 12H22" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>`,
-    clockworkEmblemSvg: `<svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="20" cy="20" r="16" stroke="currentColor" stroke-width="2.5"/><circle cx="20" cy="20" r="9.5" stroke="currentColor" stroke-width="2" stroke-dasharray="14 6"/><circle cx="20" cy="20" r="4" fill="currentColor"/><path d="M20 4V8M20 32V36M4 20H8M32 20H36" stroke="currentColor" stroke-width="2"/></svg>`,
+    cornerTickSvg: `<svg viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2 15V2H15" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>`,
+    registrationMarkSvg: `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="5.5" stroke="currentColor" stroke-width="1.25"/><path d="M12 3V7.5M12 16.5V21M3 12H7.5M16.5 12H21" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/></svg>`,
+    clockworkEmblemSvg: `<svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="20" cy="20" r="16" stroke="currentColor" stroke-width="1.5"/><circle cx="20" cy="20" r="9.5" stroke="currentColor" stroke-width="1.25" stroke-dasharray="12 6"/><circle cx="20" cy="20" r="3.5" fill="currentColor"/><path d="M20 4V7.5M20 32.5V36M4 20H7.5M32.5 20H36" stroke="currentColor" stroke-width="1.25"/></svg>`,
 } as const;

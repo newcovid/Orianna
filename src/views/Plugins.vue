@@ -1,13 +1,15 @@
 <!-- src/views/Plugins.vue -->
 <template>
-  <div class="h-full flex flex-col relative gap-5">
-    <!-- Ligne Claire Crisp Ink Toast -->
+  <div class="h-full flex flex-col relative gap-4">
+    <!-- Floating Toast (soft translucent shadow only on floating overlay) -->
     <transition name="toast-fade">
       <div
         v-if="toast.show"
-        class="fixed top-6 left-1/2 z-50 px-5 py-2.5 rounded-lg border-2 border-lc-ink lc-shadow flex items-center gap-2 text-xs font-extrabold"
+        class="fixed top-6 left-1/2 z-50 px-4 py-2 rounded-[4px] border lc-shadow-float flex items-center gap-2 text-xs font-semibold"
         style="transform: translateX(-50%);"
-        :class="toast.type === 'success' ? 'bg-lc-sage text-lc-sage-ink' : 'bg-lc-vermilion text-lc-vermilion-ink'"
+        :class="toast.type === 'success'
+          ? 'bg-lc-sage text-lc-sage-ink border-lc-sage'
+          : 'bg-lc-vermilion text-lc-vermilion-ink border-lc-vermilion'"
       >
         <CheckCircle2 v-if="toast.type === 'success'" class="w-4 h-4 shrink-0" />
         <AlertCircle v-else class="w-4 h-4 shrink-0" />
@@ -15,134 +17,97 @@
       </div>
     </transition>
 
-    <!-- Workshop Drafting-Table Header Plate -->
-    <header class="shrink-0 ui-card overflow-hidden">
-      <div class="lc-panel-header flex-wrap">
-        <div class="flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-xs bg-lc-plum border-[1.5px] border-lc-ink shrink-0"></span>
-          <span class="lc-kicker text-lc-text">PL.04 // ATELIER WORKSHOP REGISTRY</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="lc-badge lc-badge-sage lc-tabular">
+    <!-- Editorial Header Bar (Clean Hairline Bottom Rule, No Box-in-Box) -->
+    <header class="shrink-0 pb-4 border-b border-lc-ink-subtle flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
+          <h2 class="text-lg font-bold tracking-tight text-lc-text">创意工坊</h2>
+          <span class="text-xs text-lc-muted lc-tabular">
             已启用 {{ pluginStore.activePluginIds.length }} / {{ pluginStore.allPlugins.length }}
           </span>
-          <span class="lc-badge lc-badge-plum lc-tabular">
-            自定义 {{ customPluginsCount }}
-          </span>
+        </div>
+
+        <!-- Clean Segmented Tabs -->
+        <div class="inline-flex items-center gap-1 self-start p-1 rounded-[4px] bg-lc-surface-alt border border-lc-ink-subtle">
+          <button
+            @click="activeTab = 'custom'"
+            class="px-3 py-1 rounded-[3px] text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+            :class="activeTab === 'custom'
+              ? 'bg-lc-cobalt text-lc-cobalt-ink'
+              : 'text-lc-muted hover:text-lc-text'"
+          >
+            <span>自定义图表</span>
+            <span class="lc-tabular opacity-85">{{ customPluginsCount }}</span>
+          </button>
+          <button
+            @click="activeTab = 'builtin'"
+            class="px-3 py-1 rounded-[3px] text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+            :class="activeTab === 'builtin'
+              ? 'bg-lc-cobalt text-lc-cobalt-ink'
+              : 'text-lc-muted hover:text-lc-text'"
+          >
+            <span>官方内置图表</span>
+            <span class="lc-tabular opacity-85">{{ builtinPluginsCount }}</span>
+          </button>
         </div>
       </div>
 
-      <div class="px-5 py-4 flex flex-col xl:flex-row xl:items-end justify-between gap-4">
-        <div class="flex flex-col gap-3.5">
-          <div>
-            <h2 class="text-xl font-black tracking-tight text-lc-text flex items-center gap-2">
-              <Blocks class="w-5 h-5 text-lc-plum shrink-0" />
-              <span>创意工坊</span>
-            </h2>
-            <p class="text-xs text-lc-muted mt-1 leading-relaxed">
-              管理你的数据面板模块，或进入可视化蓝图引擎打造专属统计图表。
-            </p>
-          </div>
-
-          <!-- Editorial Tab Strip -->
-          <div class="inline-flex items-center gap-2 self-start p-1 rounded-lg bg-lc-recessed border-2 border-lc-ink">
-            <button
-              @click="activeTab = 'custom'"
-              class="px-3.5 py-1.5 rounded-md text-xs font-extrabold transition-all cursor-pointer border-2 flex items-center gap-2"
-              :class="activeTab === 'custom'
-                ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-ink lc-shadow-sm'
-                : 'bg-transparent border-transparent text-lc-muted hover:text-lc-text'"
-            >
-              <span>自定义图表</span>
-              <span
-                class="px-1.5 py-0.5 rounded-xs text-[10px] lc-tabular border"
-                :class="activeTab === 'custom'
-                  ? 'bg-lc-surface text-lc-text border-lc-ink'
-                  : 'bg-lc-surface-alt text-lc-muted border-lc-ink-subtle'"
-              >
-                {{ customPluginsCount }}
-              </span>
-            </button>
-            <button
-              @click="activeTab = 'builtin'"
-              class="px-3.5 py-1.5 rounded-md text-xs font-extrabold transition-all cursor-pointer border-2 flex items-center gap-2"
-              :class="activeTab === 'builtin'
-                ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-ink lc-shadow-sm'
-                : 'bg-transparent border-transparent text-lc-muted hover:text-lc-text'"
-            >
-              <span>官方内置图表</span>
-              <span
-                class="px-1.5 py-0.5 rounded-xs text-[10px] lc-tabular border"
-                :class="activeTab === 'builtin'
-                  ? 'bg-lc-surface text-lc-text border-lc-ink'
-                  : 'bg-lc-surface-alt text-lc-muted border-lc-ink-subtle'"
-              >
-                {{ builtinPluginsCount }}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Workshop Action Toolbar -->
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <input type="file" ref="fileInput" accept=".json" multiple class="hidden" @change="handleFileUpload" />
-          <button @click="triggerFileInput" class="ui-btn text-xs py-2 px-3.5">
-            <FileJson class="w-4 h-4 text-lc-cobalt" />
-            <span>导入 JSON</span>
-          </button>
-          <button @click="openPasteModal" class="ui-btn text-xs py-2 px-3.5">
-            <ClipboardPaste class="w-4 h-4 text-lc-plum" />
-            <span>粘贴导入</span>
+      <!-- Workshop Action Toolbar -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <input type="file" ref="fileInput" accept=".json" multiple class="hidden" @change="handleFileUpload" />
+        <button @click="triggerFileInput" class="ui-btn text-xs py-1.5 px-3">
+          <FileJson class="w-3.5 h-3.5 text-lc-cobalt" />
+          <span>导入 JSON</span>
+        </button>
+        <button @click="openPasteModal" class="ui-btn text-xs py-1.5 px-3">
+          <ClipboardPaste class="w-3.5 h-3.5 text-lc-plum" />
+          <span>粘贴导入</span>
+        </button>
+        <button
+          @click="toggleSelectMode"
+          class="ui-btn text-xs py-1.5 px-3"
+          :class="isSelectMode ? 'ui-btn-ochre' : ''"
+        >
+          <CheckSquare class="w-3.5 h-3.5" />
+          <span>{{ isSelectMode ? '退出选择' : '选择模式' }}</span>
+        </button>
+        <template v-if="isSelectMode">
+          <button @click="toggleSelectAll" class="ui-btn text-xs py-1.5 px-3">
+            <span>{{ isAllSelected ? '取消全选' : '全选' }}</span>
           </button>
           <button
-            @click="toggleSelectMode"
-            class="ui-btn text-xs py-2 px-3.5"
-            :class="isSelectMode ? 'ui-btn-ochre' : ''"
+            @click="exportSelected"
+            :disabled="selectedPluginIds.size === 0"
+            class="ui-btn ui-btn-sage text-xs py-1.5 px-3"
           >
-            <CheckSquare class="w-4 h-4" />
-            <span>{{ isSelectMode ? '退出选择' : '选择模式' }}</span>
+            <Download class="w-3.5 h-3.5" />
+            <span class="lc-tabular">导出选中 ({{ selectedPluginIds.size }})</span>
           </button>
-          <template v-if="isSelectMode">
-            <button @click="toggleSelectAll" class="ui-btn text-xs py-2 px-3.5">
-              <span>{{ isAllSelected ? '取消全选' : '全选' }}</span>
-            </button>
-            <button
-              @click="exportSelected"
-              :disabled="selectedPluginIds.size === 0"
-              class="ui-btn ui-btn-sage text-xs py-2 px-3.5"
-            >
-              <Download class="w-4 h-4" />
-              <span class="lc-tabular">导出选中 ({{ selectedPluginIds.size }})</span>
-            </button>
-          </template>
-          <button @click="navigateToEditor(null)" class="ui-btn ui-btn-primary text-xs py-2 px-4">
-            <Plus class="w-4 h-4" />
-            <span>新建图表</span>
-          </button>
-        </div>
+        </template>
+        <button @click="navigateToEditor(null)" class="ui-btn ui-btn-primary text-xs py-1.5 px-3.5">
+          <Plus class="w-3.5 h-3.5" />
+          <span>新建图表</span>
+        </button>
       </div>
     </header>
 
-    <!-- Drafting Board Plugin Grid -->
+    <!-- Plugin Grid -->
     <div class="flex-1 overflow-y-auto ui-scrollbar pb-6 pr-1">
       <div
         v-if="displayedPlugins.length === 0"
-        class="h-full min-h-72 ui-card-flat lc-paper-grid flex flex-col items-center justify-center p-10 text-center gap-3"
+        class="h-full min-h-72 ui-card-flat flex flex-col items-center justify-center p-10 text-center gap-3"
       >
-        <div class="w-16 h-16 rounded-lg border-2 border-lc-ink bg-lc-surface lc-shadow-sm flex items-center justify-center">
-          <Blocks class="w-8 h-8 text-lc-plum" />
-        </div>
-        <span class="lc-kicker">EMPTY DRAFTING SHEET</span>
-        <p class="text-sm font-extrabold text-lc-text max-w-md">
-          {{ activeTab === 'custom' ? '暂无自定义图表，点击右上角新建或导入 JSON 蓝图' : '暂无系统内置插件' }}
+        <Blocks class="w-10 h-10 text-lc-muted opacity-60" />
+        <p class="text-sm font-semibold text-lc-text max-w-md">
+          {{ activeTab === 'custom' ? '暂无自定义图表，点击右上角新建或导入 JSON 配置' : '暂无系统内置插件' }}
         </p>
-        <div v-if="activeTab === 'custom'" class="flex items-center gap-2.5 mt-2">
+        <div v-if="activeTab === 'custom'" class="flex items-center gap-2 mt-1">
           <button @click="navigateToEditor(null)" class="ui-btn ui-btn-primary text-xs">
-            <Plus class="w-4 h-4" />
+            <Plus class="w-3.5 h-3.5" />
             <span>新建图表</span>
           </button>
           <button @click="openPasteModal" class="ui-btn text-xs">
-            <ClipboardPaste class="w-4 h-4" />
+            <ClipboardPaste class="w-3.5 h-3.5" />
             <span>粘贴导入</span>
           </button>
         </div>
@@ -153,105 +118,84 @@
           v-for="plugin in displayedPlugins"
           :key="plugin.manifest.id"
           class="ui-card flex flex-col overflow-hidden relative group"
-          :class="isSelectMode && selectedPluginIds.has(plugin.manifest.id) ? 'ring-2 ring-lc-cobalt ring-offset-2 ring-offset-lc-canvas' : ''"
+          :class="isSelectMode && selectedPluginIds.has(plugin.manifest.id) ? 'border-lc-cobalt ring-1 ring-lc-cobalt' : ''"
         >
-          <!-- Top Status Ink Bar -->
+          <!-- Subtle 2px Top Active Status Accent -->
           <div
-            class="h-2 w-full border-b-2 border-lc-ink"
-            :class="isPluginActive(plugin.manifest.id) ? 'bg-lc-sage' : 'bg-lc-recessed'"
+            class="h-[2px] w-full shrink-0"
+            :class="isPluginActive(plugin.manifest.id) ? 'bg-lc-sage' : 'bg-transparent'"
           ></div>
 
-          <!-- Card Header: Checkbox / Icon / Title / Toggle -->
-          <div class="p-4 pb-2.5 flex items-start justify-between gap-2.5">
+          <!-- Card Header: Checkbox / Icon / Title + Single Quiet Metadata Subtitle / Compact Toggle -->
+          <div class="px-4 pt-3.5 pb-2 flex items-start justify-between gap-2.5">
             <div class="flex items-start gap-2.5 min-w-0">
               <button
                 v-if="isSelectMode && plugin.isCustom"
                 type="button"
                 @click.stop="toggleSelectPlugin(plugin.manifest.id)"
-                class="mt-1.5 shrink-0 cursor-pointer text-lc-cobalt"
+                class="mt-1 shrink-0 cursor-pointer text-lc-cobalt"
                 :title="selectedPluginIds.has(plugin.manifest.id) ? '取消选中' : '选中导出'"
               >
-                <CheckSquare v-if="selectedPluginIds.has(plugin.manifest.id)" class="w-5 h-5" />
-                <Square v-else class="w-5 h-5 text-lc-muted" />
+                <CheckSquare v-if="selectedPluginIds.has(plugin.manifest.id)" class="w-4 h-4" />
+                <Square v-else class="w-4 h-4 text-lc-muted" />
               </button>
 
               <div
-                class="w-10 h-10 rounded-lg border-2 border-lc-ink lc-shadow-sm flex items-center justify-center shrink-0"
-                :class="isPluginActive(plugin.manifest.id) ? 'bg-lc-sage-soft text-lc-sage' : 'bg-lc-surface-alt text-lc-muted'"
+                class="w-9 h-9 rounded-[4px] border flex items-center justify-center shrink-0"
+                :class="isPluginActive(plugin.manifest.id)
+                  ? 'bg-lc-sage-soft text-lc-sage border-lc-sage/35'
+                  : 'bg-lc-surface-alt text-lc-muted border-lc-ink-subtle'"
               >
-                <component :is="getChartIcon(plugin.visualization?.type)" class="w-5 h-5" />
+                <component :is="getChartIcon(plugin.visualization?.type)" class="w-4 h-4" />
               </div>
 
               <div class="flex flex-col min-w-0">
-                <h3 class="font-black text-sm text-lc-text truncate leading-snug" :title="plugin.manifest.name">
+                <h3 class="font-bold text-sm text-lc-text truncate leading-snug" :title="plugin.manifest.name">
                   {{ plugin.manifest.name }}
                 </h3>
-                <span class="text-[10px] text-lc-muted lc-tabular mt-0.5 truncate" :title="plugin.manifest.id">
-                  {{ plugin.manifest.id }}
+                <span class="text-[11px] text-lc-muted mt-0.5 truncate">
+                  {{ plugin.isCustom ? '自定义' : '官方' }} · {{ getChartTypeLabel(plugin.visualization?.type) }} · {{ plugin.layout.mount.includes('compare') ? '多人对比' : '单人看板' }}
                 </span>
               </div>
             </div>
 
-            <!-- Tactile Mechanical Ink Switch -->
+            <!-- Clean Compact Hairline Toggle -->
             <button
               type="button"
               role="switch"
               :aria-checked="isPluginActive(plugin.manifest.id)"
               @click="pluginStore.togglePlugin(plugin.manifest.id)"
-              class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-md border-2 border-lc-ink transition-colors duration-150 focus:outline-none p-0.5"
-              :class="isPluginActive(plugin.manifest.id) ? 'bg-lc-sage' : 'bg-lc-recessed'"
+              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-[4px] border transition-colors duration-150 focus:outline-none p-0.5 mt-0.5"
+              :class="isPluginActive(plugin.manifest.id)
+                ? 'bg-lc-sage border-lc-sage'
+                : 'bg-lc-recessed border-lc-ink-subtle'"
               :title="isPluginActive(plugin.manifest.id) ? '点击停用此图表' : '点击启用此图表'"
             >
               <span
-                class="pointer-events-none inline-block h-4 w-4 rounded-xs bg-lc-surface border-[1.5px] border-lc-ink transition-transform duration-150"
-                :class="isPluginActive(plugin.manifest.id) ? 'translate-x-4.5' : 'translate-x-0'"
+                class="pointer-events-none inline-block h-3.5 w-3.5 rounded-[2px] bg-lc-surface transition-transform duration-150"
+                :class="isPluginActive(plugin.manifest.id) ? 'translate-x-4' : 'translate-x-0'"
               ></span>
             </button>
           </div>
 
-          <!-- Comic Ink Stamp Row -->
-          <div class="px-4 flex flex-wrap items-center gap-1.5">
-            <span
-              class="lc-badge"
-              :class="isPluginActive(plugin.manifest.id) ? 'lc-badge-sage' : ''"
-            >
-              {{ isPluginActive(plugin.manifest.id) ? 'ACTIVE · 已启用' : 'INACTIVE' }}
-            </span>
-            <span
-              class="lc-badge"
-              :class="plugin.isCustom ? 'lc-badge-plum' : 'lc-badge-cobalt'"
-            >
-              {{ plugin.isCustom ? 'CUSTOM' : 'OFFICIAL' }}
-            </span>
-            <span class="lc-badge lc-badge-ochre">
-              {{ getChartTypeLabel(plugin.visualization?.type) }}
-            </span>
-          </div>
-
-          <!-- Description -->
-          <div class="px-4 py-3 flex-1">
+          <!-- Description (padded wrapper keeps line-clamp-2 crisp) -->
+          <div class="px-4 py-2.5 flex-1">
             <p class="text-xs text-lc-text-secondary line-clamp-2 leading-relaxed">
               {{ plugin.manifest.description || '暂无描述信息。' }}
             </p>
           </div>
 
-          <!-- Card Footer Strip with Crisp Action Controls -->
-          <div class="mt-auto px-4 py-2.5 bg-lc-surface-alt border-t-2 border-lc-ink flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0 text-[11px] font-extrabold">
-              <span
-                class="truncate"
-                :class="plugin.layout.mount.includes('compare') ? 'text-lc-cobalt' : 'text-lc-muted'"
-              >
-                {{ plugin.layout.mount.includes('compare') ? '支持多人对比' : '仅限单人看板' }}
-              </span>
-              <span class="text-lc-muted lc-tabular shrink-0">v{{ plugin.manifest.version }}</span>
-            </div>
+          <!-- Quiet Card Footer Strip -->
+          <div class="mt-auto px-4 py-2 bg-lc-surface-alt border-t border-lc-ink-subtle flex items-center justify-between gap-2">
+            <span class="text-[11px] text-lc-muted lc-tabular truncate" :title="plugin.manifest.id">
+              {{ plugin.manifest.id }} · v{{ plugin.manifest.version }}
+            </span>
 
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 @click="navigateToEditor(plugin.manifest.id)"
-                class="ui-btn-icon w-7 h-7 text-lc-text hover:text-lc-cobalt"
+                class="ui-btn-icon w-7 h-7 hover:text-lc-cobalt"
                 title="进入引擎编辑"
               >
                 <Settings2 class="w-3.5 h-3.5" />
@@ -260,7 +204,7 @@
               <button
                 type="button"
                 @click.stop="copyPluginJson(plugin.manifest.id)"
-                class="ui-btn-icon w-7 h-7 text-lc-text hover:text-lc-sage"
+                class="ui-btn-icon w-7 h-7 hover:text-lc-sage"
                 title="复制 JSON"
               >
                 <ClipboardCopy class="w-3.5 h-3.5" />
@@ -270,7 +214,7 @@
                 v-if="plugin.isCustom"
                 type="button"
                 @click.stop="confirmDelete(plugin.manifest.id)"
-                class="ui-btn-icon w-7 h-7 text-lc-vermilion hover:bg-lc-vermilion-soft"
+                class="ui-btn-icon w-7 h-7 text-lc-vermilion hover:bg-lc-vermilion-soft hover:border-lc-vermilion/40"
                 title="删除图表"
               >
                 <Trash2 class="w-3.5 h-3.5" />
@@ -281,7 +225,7 @@
       </div>
     </div>
 
-    <!-- Paste Import Dialog (Zero Blur, Hard Offset Ink Shadow) -->
+    <!-- Paste Import Dialog -->
     <Teleport to="body">
       <transition name="modal-fade">
         <div
@@ -289,17 +233,14 @@
           class="fixed inset-0 z-50 flex items-center justify-center p-4"
           @click.self="showPasteModal = false"
         >
-          <div class="absolute inset-0 bg-black/55" @click="showPasteModal = false"></div>
-          <div class="relative ui-card lc-shadow-lg w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden">
+          <div class="absolute inset-0 bg-black/45" @click="showPasteModal = false"></div>
+          <div class="relative ui-card lc-shadow-float w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden">
             <div class="lc-panel-header">
-              <div>
-                <div class="lc-kicker text-lc-plum">BLUEPRINT IMPORT // JSON</div>
-                <h3 class="text-base font-black text-lc-text mt-0.5">粘贴导入 JSON 插件配置</h3>
-              </div>
+              <h3 class="text-sm font-bold text-lc-text">粘贴导入 JSON 插件配置</h3>
               <button
                 type="button"
                 @click="showPasteModal = false"
-                class="ui-btn-icon w-8 h-8"
+                class="ui-btn-icon w-7 h-7"
                 title="关闭"
               >
                 <X class="w-4 h-4" />
@@ -312,18 +253,18 @@
               </p>
               <textarea
                 v-model="pasteContent"
-                class="ui-input h-64 lc-tabular text-xs resize-none p-3.5 bg-lc-surface-alt"
+                class="ui-input h-64 lc-tabular text-xs resize-none p-3 bg-lc-surface-alt"
                 placeholder='粘贴 JSON 内容，例如：&#10;{ "manifest": {...}, "layout": {...}, "dataQuery": {...}, "visualization": {...} }&#10;&#10;或数组：&#10;[{...}, {...}]'
                 spellcheck="false"
               ></textarea>
               <div
                 v-if="pasteErrors.length > 0"
-                class="p-3 rounded-lg bg-lc-vermilion-soft border-2 border-lc-vermilion space-y-1"
+                class="p-3 rounded-[4px] bg-lc-vermilion-soft border border-lc-vermilion/35 space-y-1"
               >
                 <p
                   v-for="(err, i) in pasteErrors"
                   :key="i"
-                  class="text-xs font-bold text-lc-vermilion flex items-center gap-1.5"
+                  class="text-xs font-medium text-lc-vermilion flex items-center gap-1.5"
                 >
                   <AlertCircle class="w-3.5 h-3.5 shrink-0" />
                   <span>{{ err }}</span>
@@ -331,11 +272,11 @@
               </div>
             </div>
 
-            <div class="px-5 py-3.5 bg-lc-surface-alt border-t-2 border-lc-ink flex justify-end gap-2.5">
+            <div class="px-5 py-3 bg-lc-surface-alt border-t border-lc-ink-subtle flex justify-end gap-2">
               <button type="button" @click="showPasteModal = false" class="ui-btn text-xs">
                 取消
               </button>
-              <button type="button" @click="handlePasteImport" class="ui-btn ui-btn-primary text-xs px-5">
+              <button type="button" @click="handlePasteImport" class="ui-btn ui-btn-primary text-xs px-4">
                 校验并导入
               </button>
             </div>

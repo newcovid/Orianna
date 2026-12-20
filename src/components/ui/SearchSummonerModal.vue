@@ -4,37 +4,31 @@
     <Transition name="fade">
       <div
         v-if="show"
-        class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/55"
+        class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/45"
         @click.self="close"
       >
-        <!-- 相对定位不裁切，确保区服下拉菜单可自由溢出对话框底部 -->
-        <div class="bg-lc-surface text-lc-text w-full max-w-2xl rounded-xl border-2 border-lc-ink lc-shadow-lg flex flex-col max-h-[85vh] relative">
+        <!-- 相对定位不裁切，确保区服下拉菜单可溢出边界 -->
+        <div class="bg-lc-surface text-lc-text w-full max-w-2xl rounded-[6px] border border-lc-ink lc-shadow-float flex flex-col max-h-[85vh] relative">
 
-          <!-- 顶栏：档案检索分镜框 -->
-          <div class="lc-panel-header rounded-t-[8px] px-5 py-3.5 shrink-0">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-8 h-8 rounded-lg border-2 border-lc-ink bg-lc-cobalt text-lc-cobalt-ink flex items-center justify-center shrink-0">
-                <Search class="w-4 h-4" />
-              </span>
-              <div class="flex flex-col min-w-0">
-                <h3 class="font-black text-sm text-lc-text tracking-tight leading-tight">
-                  全服召唤师检索
-                </h3>
-                <span class="lc-kicker text-[9px] mt-0.5">CROSS-SERVER SGP / LCU DIRECTORY</span>
-              </div>
-            </div>
+          <!-- 顶栏 -->
+          <div class="lc-panel-header rounded-t-[5px] px-5 py-3 shrink-0">
+            <h3 class="font-bold text-sm text-lc-text flex items-center gap-2">
+              <Search class="w-4 h-4 text-lc-cobalt" />
+              <span>全服召唤师检索</span>
+            </h3>
 
             <button
+              type="button"
               @click="close"
-              class="ui-btn-icon w-8 h-8 shrink-0"
+              class="ui-btn-icon w-7 h-7 shrink-0"
               title="关闭 (Esc)"
             >
               <X class="w-4 h-4" />
             </button>
           </div>
 
-          <!-- 搜索操作区（固定不滚动） -->
-          <div class="px-5 pt-4 pb-3 flex flex-col gap-3 relative z-30 shrink-0 border-b-[1.5px] border-lc-ink-subtle bg-lc-surface">
+          <!-- 搜索操作区 -->
+          <div class="px-5 pt-4 pb-3 flex flex-col gap-2.5 relative z-30 shrink-0 border-b border-lc-ink-subtle bg-lc-surface">
             <div class="flex items-stretch gap-2 relative">
               <!-- 区服下拉框 -->
               <div class="relative w-36 shrink-0" v-if="isTencentRegion">
@@ -42,23 +36,23 @@
                   type="button"
                   @click="isDropdownOpen = !isDropdownOpen"
                   :disabled="searchProgress.isProcessing"
-                  class="ui-select h-10 flex items-center justify-between px-3 text-xs font-bold disabled:opacity-50"
+                  class="ui-select h-9 flex items-center justify-between px-3 text-xs font-medium disabled:opacity-50"
                 >
                   <span class="truncate">{{ getServerName(sgpServerId) }}</span>
-                  <ChevronDown class="w-4 h-4 text-lc-muted shrink-0" />
+                  <ChevronDown class="w-3.5 h-3.5 text-lc-muted shrink-0" />
                 </button>
 
                 <div v-if="isDropdownOpen" class="fixed inset-0 z-40" @click="isDropdownOpen = false"></div>
                 <div
                   v-if="isDropdownOpen"
-                  class="absolute top-full left-0 mt-1.5 w-48 max-h-56 overflow-y-auto ui-scrollbar bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow z-50 py-1"
+                  class="absolute top-full left-0 mt-1 w-48 max-h-56 overflow-y-auto ui-scrollbar bg-lc-surface border border-lc-ink rounded-[4px] lc-shadow-float z-50 py-1"
                 >
                   <button
                     v-for="srv in tencentServers"
                     :key="srv.value"
                     type="button"
                     @click="sgpServerId = srv.value; isDropdownOpen = false"
-                    class="w-full text-left px-3 py-2 text-xs font-bold transition-colors truncate"
+                    class="w-full text-left px-3 py-1.5 text-xs font-medium transition-colors truncate cursor-pointer"
                     :class="
                       sgpServerId === srv.value
                         ? 'bg-lc-cobalt text-lc-cobalt-ink'
@@ -78,15 +72,15 @@
                   :disabled="searchProgress.isProcessing"
                   :placeholder="placeholderText"
                   @keyup.enter="handleSearch"
-                  class="ui-input h-10 pr-8 text-sm"
+                  class="ui-input h-9 pr-8 text-sm"
                 />
                 <button
                   v-if="inputText && !searchProgress.isProcessing"
                   type="button"
                   @click="handleClearInput"
-                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-lc-muted hover:text-lc-text"
+                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-lc-muted hover:text-lc-text cursor-pointer"
                 >
-                  <X class="w-4 h-4" />
+                  <X class="w-3.5 h-3.5" />
                 </button>
               </div>
 
@@ -95,63 +89,58 @@
                 v-if="searchProgress.isProcessing && searchType === 'fuzzy'"
                 type="button"
                 @click="handleCancel"
-                class="ui-btn ui-btn-danger h-10 px-4 shrink-0 text-xs"
+                class="ui-btn ui-btn-danger h-9 px-3.5 shrink-0 text-xs"
               >
-                <X class="w-4 h-4" /> 取消
+                <X class="w-3.5 h-3.5" /> 取消
               </button>
               <button
                 v-else
                 type="button"
                 @click="handleSearch"
                 :disabled="!inputText || searchType === 'invalid' || searchProgress.isProcessing"
-                class="ui-btn ui-btn-primary h-10 px-4 shrink-0 text-xs"
+                class="ui-btn ui-btn-primary h-9 px-3.5 shrink-0 text-xs"
               >
-                <Loader2 v-if="searchProgress.isProcessing" class="w-4 h-4 animate-spin" />
-                <Search v-else class="w-4 h-4" />
+                <Loader2 v-if="searchProgress.isProcessing" class="w-3.5 h-3.5 animate-spin" />
+                <Search v-else class="w-3.5 h-3.5" />
                 {{ searchProgress.isProcessing ? '搜索中' : '检索' }}
               </button>
             </div>
 
-            <!-- 状态与进度指示条 -->
-            <div class="flex flex-col gap-1 min-h-5">
+            <!-- 状态与进度提示 -->
+            <div class="flex flex-col gap-1 min-h-4">
               <Transition name="slide-fade">
-                <div v-if="searchType === 'fuzzy' && !searchProgress.isProcessing" class="flex items-center gap-2 text-xs font-bold text-lc-sage">
-                  <span class="lc-badge lc-badge-sage py-0 px-1.5 text-[9px]">FUZZY</span>
-                  <span>模糊检索模式已就绪</span>
+                <div v-if="searchType === 'fuzzy' && !searchProgress.isProcessing" class="text-xs font-medium text-lc-sage">
+                  模糊检索模式已就绪
                 </div>
               </Transition>
               <Transition name="slide-fade">
-                <div v-if="searchType === 'exact' && !searchProgress.isProcessing" class="flex items-center gap-2 text-xs font-bold text-lc-sage">
-                  <span class="lc-badge lc-badge-sage py-0 px-1.5 text-[9px]">EXACT</span>
-                  <span>精确 Riot ID 检索已就绪</span>
+                <div v-if="searchType === 'exact' && !searchProgress.isProcessing" class="text-xs font-medium text-lc-sage">
+                  精确 Riot ID 检索已就绪
                 </div>
               </Transition>
               <Transition name="slide-fade">
-                <div v-if="searchType === 'puuid' && !searchProgress.isProcessing" class="flex items-center gap-2 text-xs font-bold text-lc-cobalt">
-                  <span class="lc-badge lc-badge-cobalt py-0 px-1.5 text-[9px]">PUUID</span>
-                  <span>PUUID 直连检索已就绪</span>
+                <div v-if="searchType === 'puuid' && !searchProgress.isProcessing" class="text-xs font-medium text-lc-cobalt">
+                  PUUID 直连检索已就绪
                 </div>
               </Transition>
               <Transition name="slide-fade">
-                <div v-if="hasInvisibleChar && !searchProgress.isProcessing" class="flex items-center gap-2 text-xs font-bold text-lc-ochre">
-                  <span class="lc-badge lc-badge-ochre py-0 px-1.5 text-[9px]">WARN</span>
-                  <span>输入包含不可见字符，检索时将自动剔除。</span>
+                <div v-if="hasInvisibleChar && !searchProgress.isProcessing" class="text-xs font-medium text-lc-ochre">
+                  输入包含不可见字符，检索时将自动剔除。
                 </div>
               </Transition>
               <Transition name="slide-fade">
-                <div v-if="inputText.length !== 0 && searchType === 'invalid' && !searchProgress.isProcessing" class="flex items-center gap-2 text-xs font-bold text-lc-vermilion">
-                  <span class="lc-badge lc-badge-vermilion py-0 px-1.5 text-[9px]">INVALID</span>
-                  <span>输入格式无效，请输入「游戏名#标签」或 PUUID。</span>
+                <div v-if="inputText.length !== 0 && searchType === 'invalid' && !searchProgress.isProcessing" class="text-xs font-medium text-lc-vermilion">
+                  输入格式无效，请输入「游戏名#标签」或 PUUID。
                 </div>
               </Transition>
 
               <Transition name="slide-fade">
                 <div v-if="searchProgress.isProcessing && searchProgress.type === 'fuzzy'" class="flex flex-col gap-1.5">
-                  <div class="text-[11px] text-lc-cobalt flex justify-between font-extrabold lc-tabular">
-                    <span>正在全服验证命中库... ({{ searchProgress.finish }} / {{ searchProgress.total }})</span>
+                  <div class="text-[11px] text-lc-cobalt flex justify-between font-semibold lc-tabular">
+                    <span>正在验证全服命中库 ({{ searchProgress.finish }} / {{ searchProgress.total }})</span>
                     <span>{{ searchProgress.total === 0 ? 0 : Math.floor((searchProgress.finish / searchProgress.total) * 100) }}%</span>
                   </div>
-                  <div class="w-full h-2.5 bg-lc-recessed border-[1.5px] border-lc-ink rounded-sm overflow-hidden">
+                  <div class="w-full h-1.5 bg-lc-recessed border border-lc-ink-subtle rounded-[2px] overflow-hidden">
                     <div
                       class="h-full bg-lc-cobalt transition-all duration-200"
                       :style="{ width: `${searchProgress.total === 0 ? 0 : Math.floor((searchProgress.finish / searchProgress.total) * 100)}%` }"
@@ -163,45 +152,45 @@
           </div>
 
           <!-- 搜索结果与最近历史区 -->
-          <div class="px-5 py-4 flex-1 overflow-y-auto ui-scrollbar relative z-10 rounded-b-xl flex flex-col gap-4 min-h-0 bg-lc-canvas/40">
-            <!-- 无结果空状态 -->
+          <div class="px-5 py-4 flex-1 overflow-y-auto ui-scrollbar relative z-10 rounded-b-[5px] flex flex-col gap-4 min-h-0 bg-lc-canvas/50">
+            <!-- 无结果 -->
             <div
               v-if="isEmpty"
-              class="flex flex-col items-center justify-center py-10 px-4 text-lc-muted border-2 border-dashed border-lc-ink-subtle rounded-lg bg-lc-surface"
+              class="flex flex-col items-center justify-center py-10 px-4 text-lc-muted border border-dashed border-lc-ink-subtle rounded-[4px] bg-lc-surface"
             >
-              <UserX class="w-10 h-10 mb-2.5 text-lc-muted" />
-              <p class="text-xs font-semibold text-center" v-if="searchProgress.type === 'fuzzy'">
-                在验证的 <span class="font-black lc-tabular text-lc-text">{{ searchProgress.finish }}</span> 位玩家中，均未查询到战绩记录：
-                <span class="font-extrabold text-lc-vermilion">{{ searchText }}</span>
+              <UserX class="w-8 h-8 mb-2 text-lc-muted" />
+              <p class="text-xs text-center" v-if="searchProgress.type === 'fuzzy'">
+                在验证的 <span class="font-bold lc-tabular text-lc-text">{{ searchProgress.finish }}</span> 位玩家中，均未查询到战绩记录：
+                <span class="font-semibold text-lc-vermilion">{{ searchText }}</span>
               </p>
-              <p class="text-xs font-semibold text-center" v-else>
+              <p class="text-xs text-center" v-else>
                 未能找到匹配的召唤师记录：
-                <span class="font-extrabold text-lc-vermilion">{{ searchText }}</span>
+                <span class="font-semibold text-lc-vermilion">{{ searchText }}</span>
               </p>
             </div>
 
-            <!-- 命中结果网格 -->
-            <div v-if="searchResult.length > 0" class="flex flex-col gap-2.5">
+            <!-- 命中结果 -->
+            <div v-if="searchResult.length > 0" class="flex flex-col gap-2">
               <div class="flex items-center justify-between">
-                <span class="lc-kicker">搜索结果 / MATCHES</span>
-                <span class="lc-badge lc-badge-cobalt lc-tabular py-0 px-1.5">{{ searchResult.length }}</span>
+                <span class="text-xs font-semibold text-lc-text-secondary">搜索结果</span>
+                <span class="text-xs font-semibold lc-tabular text-lc-muted">{{ searchResult.length }} 条</span>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                 <div
                   v-for="res in searchResult"
                   :key="res.puuid"
-                  class="flex items-center p-2.5 rounded-lg bg-lc-surface border-2 border-lc-ink lc-shadow-sm lc-interactive cursor-pointer group hover:bg-lc-cobalt-soft"
+                  class="flex items-center p-2.5 rounded-[4px] bg-lc-surface border border-lc-ink-subtle hover:border-lc-ink hover:bg-lc-cobalt-soft/50 transition-colors cursor-pointer group"
                   @click="handleResultClick(res)"
                 >
                   <img
                     :src="gameDataService.getProfileIcon(res.profileIconId)"
-                    class="w-10 h-10 rounded-lg border-2 border-lc-ink object-cover bg-lc-recessed shrink-0"
+                    class="w-9 h-9 rounded-[4px] border border-lc-ink-subtle object-cover bg-lc-recessed shrink-0"
                   />
                   <div class="ml-3 flex-1 min-w-0">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-sm font-extrabold text-lc-text truncate">{{ res.gameName }}</span>
-                      <span class="lc-badge lc-badge-solid-ochre lc-tabular text-[9px] py-0 px-1 shrink-0">
-                        LV.{{ res.summonerLevel }}
+                      <span class="text-sm font-semibold text-lc-text truncate">{{ res.gameName }}</span>
+                      <span class="lc-badge lc-badge-ochre lc-tabular text-[10px] py-0 px-1 shrink-0">
+                        Lv.{{ res.summonerLevel }}
                       </span>
                     </div>
                     <div class="text-xs text-lc-muted lc-tabular truncate">#{{ res.tagLine }}</div>
@@ -211,11 +200,11 @@
                     <button
                       type="button"
                       @click.stop="userStore.toggleComparePlayer(res)"
-                      class="w-7 h-7 rounded-md border-[1.5px] flex items-center justify-center transition-colors shrink-0"
+                      class="w-7 h-7 rounded-[4px] border flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                       :class="
                         userStore.isInComparePool(res.puuid)
-                          ? 'border-lc-vermilion bg-lc-vermilion-soft text-lc-vermilion hover:bg-lc-vermilion hover:text-lc-vermilion-ink'
-                          : 'border-lc-ink-subtle bg-lc-surface-alt text-lc-text hover:border-lc-ink hover:bg-lc-cobalt hover:text-lc-cobalt-ink'
+                          ? 'border-lc-vermilion/40 bg-lc-vermilion-soft text-lc-vermilion hover:bg-lc-vermilion hover:text-lc-vermilion-ink'
+                          : 'border-lc-ink-subtle bg-lc-surface-alt text-lc-text-secondary hover:border-lc-ink hover:text-lc-cobalt'
                       "
                       :title="userStore.isInComparePool(res.puuid) ? '移出对比池' : '加入对比池'"
                     >
@@ -225,7 +214,7 @@
                     <button
                       type="button"
                       @click.stop="handleResultClick(res)"
-                      class="w-7 h-7 rounded-md border-[1.5px] border-lc-ink-subtle bg-lc-surface-alt text-lc-text hover:border-lc-ink hover:bg-lc-cobalt hover:text-lc-cobalt-ink flex items-center justify-center transition-colors shrink-0"
+                      class="w-7 h-7 rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt text-lc-text-secondary hover:border-lc-ink hover:text-lc-cobalt flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                       title="设为当前观测对象"
                     >
                       <Eye class="w-3.5 h-3.5" />
@@ -236,13 +225,13 @@
             </div>
 
             <!-- 最近检索历史 -->
-            <div v-if="filteredHistory.length > 0 && searchResult.length === 0 && !isEmpty" class="flex flex-col gap-2.5">
+            <div v-if="filteredHistory.length > 0 && searchResult.length === 0 && !isEmpty" class="flex flex-col gap-2">
               <div class="flex items-center justify-between">
-                <span class="lc-kicker">最近检索 / ARCHIVE LOG</span>
+                <span class="text-xs font-semibold text-lc-text-secondary">最近检索</span>
                 <button
                   type="button"
                   @click="clearHistory"
-                  class="text-[11px] font-extrabold text-lc-muted hover:text-lc-vermilion transition-colors cursor-pointer"
+                  class="text-[11px] font-medium text-lc-muted hover:text-lc-vermilion transition-colors cursor-pointer"
                 >
                   清空非置顶记录
                 </button>
@@ -251,28 +240,28 @@
                 <div
                   v-for="h in filteredHistory"
                   :key="h.puuid"
-                  class="flex items-center gap-2 px-3 py-1.5 rounded-lg border-[1.5px] transition-colors cursor-pointer group"
+                  class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border transition-colors cursor-pointer group"
                   :class="
                     h.isPinned
-                      ? 'bg-lc-ochre-soft border-lc-ochre'
-                      : 'bg-lc-surface border-lc-ink-subtle hover:border-lc-ink hover:bg-lc-surface-alt'
+                      ? 'bg-lc-ochre-soft border-lc-ochre/45'
+                      : 'bg-lc-surface border-lc-ink-subtle hover:border-lc-ink'
                   "
                   @click="handleHistoryClick(h)"
                 >
                   <span
                     v-if="isCrossServer(h.sgpServerId)"
-                    class="lc-badge lc-badge-sage text-[9px] py-0 px-1"
+                    class="lc-badge lc-badge-sage text-[10px] py-0 px-1"
                   >
                     {{ getServerName(h.sgpServerId || '') }}
                   </span>
-                  <span class="text-xs font-extrabold text-lc-text">{{ h.gameName }}</span>
-                  <span class="text-[10px] text-lc-muted lc-tabular">#{{ h.tagLine }}</span>
+                  <span class="text-xs font-semibold text-lc-text">{{ h.gameName }}</span>
+                  <span class="text-[11px] text-lc-muted lc-tabular">#{{ h.tagLine }}</span>
 
                   <div class="flex items-center gap-0.5 ml-1">
                     <button
                       type="button"
                       @click.stop="togglePin(h)"
-                      class="p-1 rounded hover:bg-lc-recessed transition-colors"
+                      class="p-0.5 rounded hover:bg-lc-recessed transition-colors cursor-pointer"
                       :class="h.isPinned ? 'text-lc-ochre' : 'text-lc-muted hover:text-lc-text'"
                       :title="h.isPinned ? '取消置顶' : '置顶记录'"
                     >
@@ -281,7 +270,7 @@
                     <button
                       type="button"
                       @click.stop="removeHistory(h)"
-                      class="p-1 rounded hover:bg-lc-vermilion-soft text-lc-muted hover:text-lc-vermilion transition-colors"
+                      class="p-0.5 rounded hover:bg-lc-vermilion-soft text-lc-muted hover:text-lc-vermilion transition-colors cursor-pointer"
                       title="删除记录"
                     >
                       <X class="w-3 h-3" />

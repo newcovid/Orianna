@@ -94,11 +94,11 @@ watch(
     if (isLoading) {
       const tokens = getLigneClaireTokens(isDark.value);
       chartInstance.showLoading('default', {
-        text: 'DRAWING...',
+        text: '加载中...',
         color: tokens.cobalt,
-        textColor: tokens.text,
-        maskColor: isDark.value ? 'rgba(20, 24, 33, 0.85)' : 'rgba(244, 239, 228, 0.85)',
-        lineWidth: 3,
+        textColor: tokens.textSecondary,
+        maskColor: isDark.value ? 'rgba(20, 24, 32, 0.82)' : 'rgba(243, 237, 224, 0.82)',
+        lineWidth: 2,
       });
     } else {
       chartInstance.hideLoading();

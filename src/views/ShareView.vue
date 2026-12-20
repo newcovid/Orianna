@@ -1,34 +1,29 @@
 <!-- src/views/ShareView.vue -->
 <template>
   <div class="min-h-screen w-full lc-paper-blueprint text-lc-text pb-14">
-    <!-- Crisp Top Blueprint Header Bar (no backdrop blur) -->
-    <header class="sticky top-0 z-20 bg-lc-surface border-b-2 border-lc-ink">
-      <div class="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+    <!-- Crisp 1px Sticky Top Header Bar -->
+    <header class="sticky top-0 z-20 bg-lc-surface border-b border-lc-ink">
+      <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-lg border-2 border-lc-ink bg-lc-surface-alt lc-shadow-sm flex items-center justify-center shrink-0">
-            <img src="../assets/logo.svg" alt="Orianna" class="w-7 h-7" />
-          </div>
+          <img src="../assets/logo.svg" alt="Orianna" class="w-8 h-8 shrink-0" />
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="lc-kicker text-lc-cobalt">DOSSIER SHEET // PUBLIC</span>
-              <span v-if="share?.kind" class="lc-badge lc-badge-ochre">{{ shareKindLabel }}</span>
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-sm sm:text-base font-bold tracking-tight text-lc-text truncate">
+                {{ share?.title || 'Orianna 战绩分享' }}
+              </span>
+              <span v-if="share?.kind" class="lc-badge lc-badge-cobalt shrink-0">{{ shareKindLabel }}</span>
             </div>
-            <div class="text-sm sm:text-base font-black tracking-tight text-lc-text truncate mt-0.5">
-              {{ share?.title || 'Orianna 战绩分享' }}
+            <div class="text-[11px] text-lc-muted flex items-center gap-1.5 truncate">
+              <span>公开只读分享</span>
+              <span v-if="share?.expiresAt" class="lc-tabular">· 有效至 {{ formatTimestamp(share.expiresAt * 1000) }}</span>
             </div>
           </div>
         </div>
 
-        <div class="flex items-center gap-2.5 shrink-0">
-          <span
-            v-if="share?.expiresAt"
-            class="hidden md:inline-flex items-center gap-1 text-[11px] lc-tabular text-lc-muted px-2.5 py-1 rounded-md bg-lc-recessed border-[1.5px] border-lc-ink-subtle"
-          >
-            有效至 {{ formatTimestamp(share.expiresAt * 1000) }}
-          </span>
+        <div class="flex items-center gap-2 shrink-0">
           <router-link
             to="/"
-            class="ui-btn ui-btn-primary text-xs py-1.5 px-3.5"
+            class="ui-btn ui-btn-primary text-xs py-1.5 px-3"
           >
             <span>打开门户</span>
             <ArrowUpRight class="w-3.5 h-3.5" />
@@ -36,8 +31,8 @@
           <button
             type="button"
             @click="toggleTheme"
-            class="ui-btn-icon w-9 h-9"
-            :title="isDark ? '切换为浅色档案纸' : '切换为夜间制图墨板'"
+            class="ui-btn-icon w-8 h-8"
+            :title="isDark ? '切换为浅色纸面' : '切换为夜间墨板'"
           >
             <Sun v-if="isDark" class="w-4 h-4 text-lc-ochre" />
             <Moon v-else class="w-4 h-4 text-lc-cobalt" />
@@ -46,33 +41,21 @@
       </div>
     </header>
 
-    <main class="max-w-5xl mx-auto px-4 pt-6 flex flex-col gap-6">
-      <!-- Loading Plate -->
-      <div v-if="loading" class="ui-card overflow-hidden">
-        <div class="lc-panel-header">
-          <span class="lc-kicker">ARCHIVE RETRIEVAL</span>
-          <span class="lc-badge lc-badge-cobalt">SYNCING</span>
-        </div>
-        <div class="p-14 flex flex-col items-center justify-center gap-3 text-lc-muted">
-          <div class="w-12 h-12 rounded-lg border-2 border-lc-ink bg-lc-surface-alt lc-shadow-sm flex items-center justify-center">
-            <Loader2 class="w-6 h-6 animate-spin text-lc-cobalt" />
-          </div>
-          <span class="text-sm font-extrabold text-lc-text">正在加载公开档案数据...</span>
-          <span class="lc-kicker">ORIANNA HUB PUBLIC BLUEPRINT</span>
-        </div>
+    <main class="max-w-5xl mx-auto px-4 pt-6 flex flex-col gap-5">
+      <!-- Loading -->
+      <div v-if="loading" class="ui-card p-12 flex flex-col items-center justify-center gap-3 text-lc-muted">
+        <Loader2 class="w-6 h-6 animate-spin text-lc-cobalt" />
+        <span class="text-sm font-semibold text-lc-text">正在加载公开分享数据...</span>
       </div>
 
-      <!-- Error Plate -->
+      <!-- Error -->
       <div v-else-if="errorMsg" class="ui-card overflow-hidden">
-        <div class="lc-panel-header bg-lc-vermilion-soft">
-          <span class="lc-kicker text-lc-vermilion">ARCHIVE ACCESS ERROR</span>
-          <span class="lc-badge lc-badge-solid-vermilion">UNAVAILABLE</span>
+        <div class="lc-panel-header bg-lc-vermilion-soft border-b border-lc-vermilion/25">
+          <span class="text-xs font-semibold text-lc-vermilion">分享链接不可用</span>
         </div>
-        <div class="p-10 sm:p-12 flex flex-col items-center justify-center gap-3 text-center">
-          <div class="w-14 h-14 rounded-lg border-2 border-lc-ink bg-lc-vermilion-soft lc-shadow-sm flex items-center justify-center">
-            <AlertCircle class="w-7 h-7 text-lc-vermilion" />
-          </div>
-          <h2 class="text-lg font-black text-lc-text">无法访问该分享链接</h2>
+        <div class="p-10 flex flex-col items-center justify-center gap-3 text-center">
+          <AlertCircle class="w-8 h-8 text-lc-vermilion" />
+          <h2 class="text-base font-bold text-lc-text">无法访问该分享链接</h2>
           <p class="text-xs text-lc-muted max-w-md leading-relaxed">{{ errorMsg }}</p>
           <router-link to="/" class="mt-2 ui-btn text-xs">
             返回 Orianna 门户
@@ -82,69 +65,57 @@
 
       <!-- KIND 1: 10-player Match Detail + Timeline -->
       <template v-else-if="share && share.kind === 'match' && matchDetail">
-        <!-- Match Brief Dossier Header -->
+        <!-- Match Brief Header Card -->
         <section class="ui-card overflow-hidden">
           <div class="lc-panel-header flex-wrap">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="lc-kicker text-lc-text">PLATE // MATCH DOSSIER</span>
-              <span class="lc-badge lc-badge-solid-cobalt">
+              <span class="lc-badge lc-badge-cobalt">
                 {{ getQueueName(matchDetail.match_info.queue_id) }}
               </span>
-              <span class="lc-badge lc-tabular">
+              <span class="text-xs lc-tabular text-lc-text-secondary font-medium">
                 #{{ matchDetail.match_info.game_id }} · {{ matchDetail.match_info.platform_id }}
               </span>
-              <span v-if="matchDetail.match_info.game_version" class="lc-badge lc-badge-ochre lc-tabular">
-                PATCH {{ matchDetail.match_info.game_version.split('.').slice(0, 2).join('.') }}
+              <span v-if="matchDetail.match_info.game_version" class="lc-badge lc-tabular">
+                Patch {{ matchDetail.match_info.game_version.split('.').slice(0, 2).join('.') }}
               </span>
             </div>
-            <div class="text-xs lc-tabular font-bold text-lc-muted">
+            <div class="text-xs lc-tabular text-lc-muted">
               {{ formatTimestamp(matchDetail.match_info.game_creation) }} · 时长 {{ formatDuration(matchDetail.match_info.game_duration) }}
             </div>
           </div>
 
-          <div class="p-4 sm:p-5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-            <!-- Blue vs Red Scoreboard Stamp -->
-            <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 flex-1">
-              <div class="flex-1 min-w-36 px-4 py-3 rounded-lg border-2 border-lc-ink bg-lc-cobalt-soft lc-shadow-sm flex items-center justify-between gap-3">
-                <div class="flex items-center gap-2">
-                  <span class="w-3 h-3 rounded-xs bg-lc-cobalt border-[1.5px] border-lc-ink shrink-0"></span>
-                  <div>
-                    <div class="lc-kicker text-lc-cobalt">BLUE SIDE</div>
-                    <div class="text-xs font-black text-lc-text">蓝色方</div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-2xl font-black lc-tabular text-lc-cobalt">{{ blueKills }}</span>
-                  <span
-                    class="lc-badge"
-                    :class="blueWin ? 'lc-badge-solid-sage' : 'lc-badge-vermilion'"
-                  >
-                    {{ blueWin ? '胜' : '负' }}
-                  </span>
-                </div>
+          <div class="p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-center gap-3">
+            <div class="flex-1 min-w-36 px-4 py-3 rounded-[4px] border border-lc-cobalt/35 bg-lc-cobalt-soft flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-[2px] bg-lc-cobalt shrink-0"></span>
+                <span class="text-xs font-bold text-lc-text">蓝色方</span>
               </div>
-
-              <div class="lc-badge lc-badge-solid-ochre px-2.5 py-1.5 text-xs mx-auto shrink-0">
-                VS
+              <div class="flex items-center gap-2">
+                <span class="text-2xl font-bold lc-tabular text-lc-cobalt">{{ blueKills }}</span>
+                <span
+                  class="lc-badge"
+                  :class="blueWin ? 'lc-badge-sage' : 'lc-badge-vermilion'"
+                >
+                  {{ blueWin ? '胜利' : '落败' }}
+                </span>
               </div>
+            </div>
 
-              <div class="flex-1 min-w-36 px-4 py-3 rounded-lg border-2 border-lc-ink bg-lc-vermilion-soft lc-shadow-sm flex items-center justify-between gap-3">
-                <div class="flex items-center gap-2">
-                  <span class="w-3 h-3 rounded-xs bg-lc-vermilion border-[1.5px] border-lc-ink shrink-0"></span>
-                  <div>
-                    <div class="lc-kicker text-lc-vermilion">RED SIDE</div>
-                    <div class="text-xs font-black text-lc-text">红色方</div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-2xl font-black lc-tabular text-lc-vermilion">{{ redKills }}</span>
-                  <span
-                    class="lc-badge"
-                    :class="!blueWin ? 'lc-badge-solid-sage' : 'lc-badge-vermilion'"
-                  >
-                    {{ !blueWin ? '胜' : '负' }}
-                  </span>
-                </div>
+            <span class="text-xs font-bold text-lc-muted px-1 mx-auto shrink-0">VS</span>
+
+            <div class="flex-1 min-w-36 px-4 py-3 rounded-[4px] border border-lc-vermilion/35 bg-lc-vermilion-soft flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-[2px] bg-lc-vermilion shrink-0"></span>
+                <span class="text-xs font-bold text-lc-text">红色方</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-2xl font-bold lc-tabular text-lc-vermilion">{{ redKills }}</span>
+                <span
+                  class="lc-badge"
+                  :class="!blueWin ? 'lc-badge-sage' : 'lc-badge-vermilion'"
+                >
+                  {{ !blueWin ? '胜利' : '落败' }}
+                </span>
               </div>
             </div>
           </div>
@@ -155,103 +126,96 @@
           <div class="lc-panel-header flex-wrap">
             <div class="flex items-center gap-2">
               <TrendingUp class="w-4 h-4 text-lc-cobalt shrink-0" />
-              <h3 class="text-sm font-black text-lc-text">全队经济差走势（蓝方视角）</h3>
+              <h3 class="text-sm font-bold text-lc-text">全队经济差走势（蓝方视角）</h3>
             </div>
-            <div class="flex items-center gap-2">
-              <span class="lc-badge lc-badge-cobalt lc-tabular">
-                {{ matchDetail.timeline?.frames?.length || 0 }} 分钟节点
-              </span>
-              <span class="lc-badge lc-badge-ochre lc-tabular">
-                {{ matchDetail.timeline?.key_events?.length || 0 }} 关键事件
-              </span>
+            <div class="text-xs lc-tabular text-lc-muted">
+              {{ matchDetail.timeline?.frames?.length || 0 }} 分钟节点 · {{ matchDetail.timeline?.key_events?.length || 0 }} 个关键事件
             </div>
           </div>
-          <div class="p-4 sm:p-5 bg-lc-surface">
-            <div class="relative h-60 w-full rounded-lg border-[1.5px] border-lc-ink-subtle bg-lc-surface-alt p-2">
+          <div class="p-4 bg-lc-surface">
+            <div class="relative h-56 w-full">
               <BaseChart :option="timelineOption" />
             </div>
           </div>
         </section>
 
         <!-- Blue & Red 10-player Scoreboards -->
-        <div class="grid grid-cols-1 gap-5">
+        <div class="grid grid-cols-1 gap-4">
           <section
             v-for="team in teamBoards"
             :key="team.teamId"
             class="ui-card overflow-hidden"
           >
             <div
-              class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b-2 border-lc-ink"
+              class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-lc-ink-subtle"
               :class="team.teamId === 100 ? 'bg-lc-cobalt-soft' : 'bg-lc-vermilion-soft'"
             >
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-2">
                 <span
-                  class="lc-badge"
-                  :class="team.teamId === 100 ? 'lc-badge-solid-cobalt' : 'lc-badge-solid-vermilion'"
+                  class="w-2 h-2 rounded-[2px]"
+                  :class="team.teamId === 100 ? 'bg-lc-cobalt' : 'bg-lc-vermilion'"
+                ></span>
+                <span
+                  class="text-xs font-bold"
+                  :class="team.teamId === 100 ? 'text-lc-cobalt' : 'text-lc-vermilion'"
                 >
-                  {{ team.teamId === 100 ? 'BLUE // 蓝色方' : 'RED // 红色方' }}
+                  {{ team.teamId === 100 ? '蓝色方' : '红色方' }}
                 </span>
                 <span
                   class="lc-badge"
-                  :class="team.win ? 'lc-badge-solid-sage' : 'lc-badge'"
+                  :class="team.win ? 'lc-badge-sage' : 'lc-badge-vermilion'"
                 >
-                  {{ team.win ? 'VICTORY · 胜利' : 'DEFEAT · 落败' }}
+                  {{ team.win ? '胜利' : '落败' }}
                 </span>
               </div>
-              <div class="text-xs font-extrabold lc-tabular text-lc-text flex items-center gap-3">
+              <div class="text-xs font-semibold lc-tabular text-lc-text-secondary flex items-center gap-2.5">
                 <span>总击杀 {{ team.kills }}</span>
-                <span class="text-lc-muted">|</span>
+                <span class="text-lc-ink-subtle">|</span>
                 <span>总伤害 {{ formatShort(team.damage) }}</span>
               </div>
             </div>
 
-            <div class="divide-y-[1.5px] divide-lc-ink-subtle">
+            <div class="divide-y divide-lc-ink-subtle">
               <div
                 v-for="p in team.players"
                 :key="p.puuid || p.participant_id"
-                class="px-3.5 sm:px-4 py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-3 hover:bg-lc-surface-alt transition-colors"
+                class="px-4 py-2.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-3 hover:bg-lc-surface-alt transition-colors"
               >
                 <!-- Champion + Player Name -->
-                <div class="flex items-center gap-3 min-w-44 flex-1">
-                  <div class="relative shrink-0">
-                    <img
-                      :src="gameDataService.getChampionIcon(p.champion_id)"
-                      class="w-10 h-10 rounded-lg object-cover border-2 border-lc-ink bg-lc-recessed"
-                    />
-                  </div>
+                <div class="flex items-center gap-2.5 min-w-44 flex-1">
+                  <img
+                    :src="gameDataService.getChampionIcon(p.champion_id)"
+                    class="w-9 h-9 rounded-[4px] object-cover border border-lc-ink-subtle bg-lc-recessed shrink-0"
+                  />
                   <div class="min-w-0">
-                    <div class="text-xs sm:text-sm font-black text-lc-text truncate">
+                    <div class="text-xs sm:text-sm font-bold text-lc-text truncate">
                       {{ p.riot_id_game_name || p.summoner_name || p.champion_name || '召唤师' }}
-                      <span v-if="p.riot_id_tagline" class="text-lc-muted font-semibold text-xs">#{{ p.riot_id_tagline }}</span>
+                      <span v-if="p.riot_id_tagline" class="text-lc-muted font-normal text-xs">#{{ p.riot_id_tagline }}</span>
                     </div>
                     <div class="text-[11px] text-lc-muted flex items-center gap-1.5 mt-0.5">
-                      <span class="font-bold text-lc-text-secondary">{{ gameDataService.getChampionName(p.champion_id) || p.champion_name }}</span>
-                      <span v-if="p.position" class="px-1.5 py-0.5 rounded bg-lc-recessed border border-lc-ink-subtle text-[10px] font-bold">
-                        {{ getPositionName(p.position) }}
-                      </span>
+                      <span>{{ gameDataService.getChampionName(p.champion_id) || p.champion_name }}</span>
+                      <span v-if="p.position">· {{ getPositionName(p.position) }}</span>
                     </div>
                   </div>
                 </div>
 
                 <!-- Metrics + Damage Bar + Gold + Items -->
                 <div class="flex items-center gap-4 text-xs lc-tabular shrink-0">
-                  <!-- KDA -->
-                  <div class="w-22 text-center">
-                    <div class="font-black text-lc-text">
+                  <div class="w-20 text-center">
+                    <div class="font-bold text-lc-text">
                       {{ p.kills }} / <span class="text-lc-vermilion">{{ p.deaths }}</span> / {{ p.assists }}
                     </div>
-                    <div class="text-[10px] font-bold text-lc-muted mt-0.5">
+                    <div class="text-[10px] text-lc-muted mt-0.5">
                       KDA {{ Number(p.calc_kda || 0).toFixed(2) }}
                     </div>
                   </div>
 
-                  <!-- Crisp Flat Damage Bar -->
-                  <div class="w-28">
-                    <div class="flex justify-between text-[10px] font-bold mb-1">
-                      <span class="text-lc-muted">输出</span>
-                      <span class="text-lc-text">{{ formatShort(p.total_damage_dealt_to_champions || 0) }}</span>
+                  <div class="w-26">
+                    <div class="flex justify-between text-[10px] mb-1">
+                      <span class="text-lc-muted">伤害</span>
+                      <span class="font-semibold text-lc-text">{{ formatShort(p.total_damage_dealt_to_champions || 0) }}</span>
                     </div>
-                    <div class="h-2.5 rounded-xs bg-lc-recessed border-[1.5px] border-lc-ink overflow-hidden">
+                    <div class="h-2 rounded-[2px] bg-lc-recessed border border-lc-ink-subtle overflow-hidden">
                       <div
                         class="h-full"
                         :class="team.teamId === 100 ? 'bg-lc-cobalt' : 'bg-lc-vermilion'"
@@ -260,23 +224,21 @@
                     </div>
                   </div>
 
-                  <!-- Gold & Vision -->
-                  <div class="hidden sm:block w-20 text-right text-[11px]">
-                    <div class="font-extrabold text-lc-ochre">{{ formatShort(p.gold_earned || 0) }} G</div>
-                    <div class="text-[10px] font-bold text-lc-muted mt-0.5">视野 {{ Math.round(p.vision_score || 0) }}</div>
+                  <div class="hidden sm:block w-18 text-right text-[11px]">
+                    <div class="font-semibold text-lc-ochre">{{ formatShort(p.gold_earned || 0) }} G</div>
+                    <div class="text-[10px] text-lc-muted mt-0.5">视野 {{ Math.round(p.vision_score || 0) }}</div>
                   </div>
 
-                  <!-- 6-slot Items -->
                   <div class="hidden md:flex items-center gap-1">
                     <template v-for="slot in [0, 1, 2, 3, 4, 5]" :key="slot">
                       <img
                         v-if="p[`item${slot}`] > 0"
                         :src="gameDataService.getItemIcon(p[`item${slot}`])"
-                        class="w-7 h-7 rounded-md border-[1.5px] border-lc-ink bg-lc-recessed object-cover"
+                        class="w-6.5 h-6.5 rounded-[4px] border border-lc-ink-subtle bg-lc-recessed object-cover"
                       />
                       <div
                         v-else
-                        class="w-7 h-7 rounded-md border-[1.5px] border-lc-ink-subtle bg-lc-recessed"
+                        class="w-6.5 h-6.5 rounded-[4px] border border-lc-ink-subtle/60 bg-lc-surface-alt"
                       ></div>
                     </template>
                   </div>
@@ -287,13 +249,13 @@
         </div>
       </template>
 
-      <!-- KIND 2: AI Crafted / Shared Plugin Preview -->
+      <!-- KIND 2: Shared Plugin Preview -->
       <template v-else-if="share && share.kind === 'plugin' && pluginPayload">
         <section class="ui-card overflow-hidden">
           <div class="lc-panel-header flex-wrap">
             <div class="flex items-center gap-2">
-              <span class="lc-badge lc-badge-plum">ATELIER // PLUGIN SHARE</span>
-              <span v-if="pluginPayload.plugin.manifest?.version" class="lc-badge lc-tabular">
+              <span class="lc-badge lc-badge-plum">图表插件分享</span>
+              <span v-if="pluginPayload.plugin.manifest?.version" class="text-xs lc-tabular text-lc-muted">
                 v{{ pluginPayload.plugin.manifest.version }}
               </span>
             </div>
@@ -309,9 +271,9 @@
             </button>
           </div>
 
-          <div class="p-5 flex flex-col gap-5">
+          <div class="p-5 flex flex-col gap-4">
             <div>
-              <h2 class="text-xl font-black text-lc-text tracking-tight">
+              <h2 class="text-lg font-bold text-lc-text tracking-tight">
                 {{ pluginPayload.plugin.manifest?.name || share.title }}
               </h2>
               <p v-if="pluginPayload.plugin.manifest?.description" class="text-xs text-lc-muted mt-1 leading-relaxed">
@@ -322,7 +284,7 @@
             <!-- Interactive Chart / Stat / List Preview Frame -->
             <div
               v-if="pluginRenderResult"
-              class="relative h-80 w-full rounded-lg border-2 border-lc-ink bg-lc-surface-alt p-3.5 overflow-hidden"
+              class="relative h-80 w-full rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-3.5 overflow-hidden"
             >
               <BaseChart v-if="pluginRenderResult.isEcharts" :option="pluginRenderResult.option" />
 
@@ -334,16 +296,16 @@
                   <div
                     v-for="(st, si) in pd.stats"
                     :key="`${idx}-${si}`"
-                    class="ui-card-flat overflow-hidden flex flex-col justify-between min-h-24"
+                    class="rounded-[4px] bg-lc-surface border border-lc-ink-subtle overflow-hidden flex flex-col justify-between min-h-22"
                   >
                     <div
-                      class="h-1.5 w-full border-b-[1.5px] border-lc-ink"
+                      class="h-[2px] w-full"
                       :style="{ backgroundColor: harmonizeLigneClaireColor(st.color, isDark, Number(si)) }"
                     ></div>
                     <div class="p-3.5 flex flex-col justify-between flex-1">
-                      <div class="lc-kicker text-lc-muted">{{ st.label }}</div>
+                      <div class="text-xs text-lc-muted font-medium">{{ st.label }}</div>
                       <div
-                        class="text-2xl font-black lc-tabular mt-1.5"
+                        class="text-2xl font-bold lc-tabular mt-1.5"
                         :style="{ color: harmonizeLigneClaireColor(st.color, isDark, Number(si)) }"
                       >
                         {{ st.value }}
@@ -355,38 +317,38 @@
 
               <div
                 v-else-if="pluginRenderResult.type === 'list'"
-                class="flex flex-col gap-2 h-full overflow-y-auto ui-scrollbar"
+                class="h-full overflow-y-auto ui-scrollbar rounded-[4px] bg-lc-surface border border-lc-ink-subtle divide-y divide-lc-ink-subtle"
               >
-                <div v-for="(pd, idx) in pluginRenderResult.data" :key="idx" class="flex flex-col gap-2">
+                <template v-for="(pd, idx) in pluginRenderResult.data" :key="idx">
                   <div
                     v-for="(item, i) in pd.items"
-                    :key="i"
-                    class="flex items-center justify-between px-3.5 py-2.5 ui-card-flat text-xs"
+                    :key="`${idx}-${i}`"
+                    class="flex items-center justify-between px-3.5 py-2.5 text-xs"
                   >
                     <div class="flex items-center gap-2.5 min-w-0">
                       <span
-                        class="w-6 h-6 rounded-md border-[1.5px] border-lc-ink flex items-center justify-center font-black lc-tabular text-[11px] shrink-0"
-                        :class="Number(i) === 0 ? 'bg-lc-ochre text-lc-ochre-ink' : Number(i) === 1 ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-recessed text-lc-text'"
+                        class="w-5 h-5 rounded-[3px] flex items-center justify-center font-bold lc-tabular text-[11px] shrink-0"
+                        :class="Number(i) === 0 ? 'bg-lc-ochre-soft text-lc-ochre' : Number(i) === 1 ? 'bg-lc-cobalt-soft text-lc-cobalt' : 'bg-lc-surface-alt text-lc-muted'"
                       >
                         {{ Number(i) + 1 }}
                       </span>
-                      <span class="font-extrabold text-lc-text truncate">{{ item.name }}</span>
+                      <span class="font-semibold text-lc-text truncate">{{ item.name }}</span>
                     </div>
-                    <span class="lc-tabular font-black px-2 py-0.5 rounded bg-lc-recessed border border-lc-ink-subtle text-lc-text shrink-0">
+                    <span class="lc-tabular font-bold text-lc-text shrink-0">
                       {{ item.value }}
                     </span>
                   </div>
-                </div>
+                </template>
               </div>
             </div>
 
             <!-- Collapsible Blueprint JSON Manifest -->
             <details class="ui-card-recessed overflow-hidden">
-              <summary class="cursor-pointer px-4 py-3 text-xs font-extrabold text-lc-text flex items-center justify-between select-none hover:bg-lc-surface-alt transition-colors">
+              <summary class="cursor-pointer px-4 py-2.5 text-xs font-semibold text-lc-text flex items-center justify-between select-none hover:bg-lc-recessed/50 transition-colors">
                 <span>查看完整插件 JSON 配置（可直接导入 Orianna 创意工坊）</span>
-                <span class="lc-kicker">JSON MANIFEST</span>
+                <span class="text-[11px] lc-tabular text-lc-muted">JSON</span>
               </summary>
-              <pre class="px-4 py-3 border-t-[1.5px] border-lc-ink-subtle text-[11px] lc-tabular overflow-x-auto text-lc-text-secondary bg-lc-surface max-h-80 ui-scrollbar">{{ JSON.stringify(pluginPayload.plugin, null, 2) }}</pre>
+              <pre class="px-4 py-3 border-t border-lc-ink-subtle text-[11px] lc-tabular overflow-x-auto text-lc-text-secondary bg-lc-surface max-h-80 ui-scrollbar">{{ JSON.stringify(pluginPayload.plugin, null, 2) }}</pre>
             </details>
           </div>
         </section>
@@ -397,21 +359,21 @@
         <section class="ui-card overflow-hidden">
           <div class="lc-panel-header flex-wrap">
             <div class="flex items-center gap-2">
-              <span class="lc-badge lc-badge-solid-sage">BENCHMARK // SQUAD COMPARE</span>
-              <span class="lc-badge lc-tabular">{{ compareDatasets.length }} 位玩家</span>
+              <span class="lc-badge lc-badge-sage">多维数据对比</span>
+              <span class="text-xs lc-tabular text-lc-muted">{{ compareDatasets.length }} 位玩家</span>
             </div>
-            <span class="lc-kicker">MULTI-DIMENSIONAL RADAR</span>
+            <span class="text-xs text-lc-muted">六维综合对比</span>
           </div>
 
           <div class="p-5 flex flex-col gap-5">
             <div>
-              <h2 class="text-xl font-black text-lc-text tracking-tight">{{ share.title }}</h2>
-              <p class="text-xs text-lc-muted mt-1">基于 Orianna Hub 归档战绩生成的多维度六边形对比简报</p>
+              <h2 class="text-lg font-bold text-lc-text tracking-tight">{{ share.title }}</h2>
+              <p class="text-xs text-lc-muted mt-0.5">基于 Orianna Hub 归档战绩生成的多维度对比简报</p>
             </div>
 
             <div
               v-if="compareRadarOption"
-              class="relative h-80 w-full rounded-lg border-2 border-lc-ink bg-lc-surface-alt p-3"
+              class="relative h-80 w-full rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-3"
             >
               <BaseChart :option="compareRadarOption" />
             </div>
@@ -422,51 +384,51 @@
                 :key="ds.player.puuid"
                 class="ui-card-flat overflow-hidden"
               >
-                <div class="px-4 py-2.5 bg-lc-surface-alt border-b-[1.5px] border-lc-ink flex items-center justify-between gap-2">
+                <div class="px-4 py-2.5 bg-lc-surface-alt border-b border-lc-ink-subtle flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2 min-w-0">
                     <span
-                      class="w-3 h-3 rounded-xs border-[1.5px] border-lc-ink shrink-0"
+                      class="w-2.5 h-2.5 rounded-[2px] shrink-0"
                       :style="{ backgroundColor: comparePalette[idx % comparePalette.length] }"
                     ></span>
-                    <span class="font-black text-sm text-lc-text truncate">{{ ds.player.gameName }}</span>
+                    <span class="font-bold text-sm text-lc-text truncate">{{ ds.player.gameName }}</span>
                   </div>
-                  <span class="lc-badge lc-tabular">{{ ds.rows[0]?.games || 0 }} 场</span>
+                  <span class="text-xs lc-tabular text-lc-muted">{{ ds.rows[0]?.games || 0 }} 场</span>
                 </div>
 
-                <div class="p-3.5 grid grid-cols-3 gap-2.5 text-xs lc-tabular">
-                  <div class="p-2.5 rounded-md bg-lc-recessed border border-lc-ink-subtle">
-                    <span class="lc-kicker block">胜率</span>
-                    <span class="text-sm font-black text-lc-sage mt-0.5 block">
+                <div class="p-4 grid grid-cols-3 gap-x-4 gap-y-3 text-xs lc-tabular">
+                  <div>
+                    <span class="text-[11px] text-lc-muted block font-sans">胜率</span>
+                    <span class="text-sm font-bold text-lc-sage mt-0.5 block">
                       {{ ((ds.rows[0]?.win_rate || 0) * 100).toFixed(1) }}%
                     </span>
                   </div>
-                  <div class="p-2.5 rounded-md bg-lc-recessed border border-lc-ink-subtle">
-                    <span class="lc-kicker block">均 KDA</span>
-                    <span class="text-sm font-black text-lc-cobalt mt-0.5 block">
+                  <div>
+                    <span class="text-[11px] text-lc-muted block font-sans">均 KDA</span>
+                    <span class="text-sm font-bold text-lc-cobalt mt-0.5 block">
                       {{ Number(ds.rows[0]?.avg_kda || 0).toFixed(2) }}
                     </span>
                   </div>
-                  <div class="p-2.5 rounded-md bg-lc-recessed border border-lc-ink-subtle">
-                    <span class="lc-kicker block">参团率</span>
-                    <span class="text-sm font-black text-lc-text mt-0.5 block">
+                  <div>
+                    <span class="text-[11px] text-lc-muted block font-sans">参团率</span>
+                    <span class="text-sm font-bold text-lc-text mt-0.5 block">
                       {{ ((ds.rows[0]?.avg_kp || 0) * 100).toFixed(0) }}%
                     </span>
                   </div>
-                  <div class="p-2.5 rounded-md bg-lc-recessed border border-lc-ink-subtle">
-                    <span class="lc-kicker block">分均伤</span>
-                    <span class="text-sm font-black text-lc-vermilion mt-0.5 block">
+                  <div>
+                    <span class="text-[11px] text-lc-muted block font-sans">分均伤害</span>
+                    <span class="text-sm font-bold text-lc-vermilion mt-0.5 block">
                       {{ Math.round(ds.rows[0]?.avg_dpm || 0) }}
                     </span>
                   </div>
-                  <div class="p-2.5 rounded-md bg-lc-recessed border border-lc-ink-subtle">
-                    <span class="lc-kicker block">分均经济</span>
-                    <span class="text-sm font-black text-lc-ochre mt-0.5 block">
+                  <div>
+                    <span class="text-[11px] text-lc-muted block font-sans">分均经济</span>
+                    <span class="text-sm font-bold text-lc-ochre mt-0.5 block">
                       {{ Math.round(ds.rows[0]?.avg_gpm || 0) }}
                     </span>
                   </div>
-                  <div class="p-2.5 rounded-md bg-lc-recessed border border-lc-ink-subtle">
-                    <span class="lc-kicker block">样本场次</span>
-                    <span class="text-sm font-black text-lc-text mt-0.5 block">
+                  <div>
+                    <span class="text-[11px] text-lc-muted block font-sans">样本场次</span>
+                    <span class="text-sm font-bold text-lc-text mt-0.5 block">
                       {{ ds.rows[0]?.games || 0 }}
                     </span>
                   </div>
@@ -480,11 +442,11 @@
       <!-- Fallback for custom share payloads -->
       <section v-else-if="share" class="ui-card overflow-hidden">
         <div class="lc-panel-header">
-          <h2 class="text-sm font-black text-lc-text">{{ share.title }}</h2>
-          <span class="lc-badge">RAW PAYLOAD</span>
+          <h2 class="text-sm font-bold text-lc-text">{{ share.title }}</h2>
+          <span class="lc-badge">JSON</span>
         </div>
         <div class="p-4">
-          <pre class="text-xs lc-tabular overflow-x-auto bg-lc-recessed border-[1.5px] border-lc-ink-subtle p-4 rounded-lg text-lc-text-secondary ui-scrollbar">{{ JSON.stringify(share.payload, null, 2) }}</pre>
+          <pre class="text-xs lc-tabular overflow-x-auto bg-lc-surface-alt border border-lc-ink-subtle p-4 rounded-[4px] text-lc-text-secondary ui-scrollbar">{{ JSON.stringify(share.payload, null, 2) }}</pre>
         </div>
       </section>
     </main>
@@ -521,9 +483,9 @@ const comparePalette = computed(() => getLigneClaireChartPalette(isDark.value));
 const shareKindLabel = computed(() => {
   if (!share.value) return '';
   if (share.value.kind === 'match') return '对局简报';
-  if (share.value.kind === 'plugin') return '插件蓝图';
+  if (share.value.kind === 'plugin') return '插件配置';
   if (share.value.kind === 'compare') return '多人对比';
-  return share.value.kind.toUpperCase();
+  return share.value.kind;
 });
 
 const toggleTheme = () => {
@@ -617,11 +579,11 @@ const timelineOption = computed(() => {
         type: 'line',
         smooth: 0.2,
         symbol: 'circle',
-        symbolSize: 6,
+        symbolSize: 5,
         showSymbol: false,
-        lineStyle: { width: 2.5, color: tokens.cobalt },
-        itemStyle: { color: tokens.cobalt, borderColor: tokens.ink, borderWidth: 1.5 },
-        areaStyle: { opacity: 0.16, color: tokens.cobalt },
+        lineStyle: { width: 2, color: tokens.cobalt },
+        itemStyle: { color: tokens.cobalt, borderColor: tokens.ink, borderWidth: 1 },
+        areaStyle: { opacity: 0.14, color: tokens.cobalt },
         data: frames.map((f) => f.gold_diff_blue),
       },
     ],
@@ -685,7 +647,7 @@ const compareRadarOption = computed(() => {
     series: [
       {
         type: 'radar',
-        areaStyle: { opacity: 0.15 },
+        areaStyle: { opacity: 0.14 },
         data: compareDatasets.value.map((ds) => {
           const r = ds.rows[0] || {};
           return {

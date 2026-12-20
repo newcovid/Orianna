@@ -1,6 +1,6 @@
 // src/core/plugins/engine.ts
 // Visualization builder powered by the hardened Rust `orianna-core` plugin SQL compiler
-// via the unified `DataProvider` abstraction, styled in Ligne Claire archival aesthetics.
+// via the unified `DataProvider` abstraction, styled in Refined Editorial Ligne Claire v2.
 
 import { METRICS_MAP } from '../../constants/metrics';
 import { getQueueName, getPositionName } from '../../constants/game-dict';
@@ -193,17 +193,17 @@ export class PluginEngine {
                 appendToBody: true,
                 backgroundColor: tokens.surface,
                 borderColor: tokens.ink,
-                borderWidth: 2,
-                borderRadius: 6,
-                textStyle: { color: tokens.text, fontWeight: 600, fontSize: 12 },
-                extraCssText: `box-shadow: 3px 3px 0px ${tokens.shadowInk};`,
+                borderWidth: 1,
+                borderRadius: 4,
+                textStyle: { color: tokens.text, fontWeight: 500, fontSize: 12 },
+                extraCssText: `box-shadow: ${tokens.shadowFloat};`,
             },
             legend: {
                 bottom: 0,
-                textStyle: { color: tokens.muted, fontWeight: 700, fontSize: 11 },
+                textStyle: { color: tokens.textSecondary, fontWeight: 500, fontSize: 11 },
                 icon: 'roundRect',
-                itemWidth: 12,
-                itemHeight: 8,
+                itemWidth: 11,
+                itemHeight: 7,
                 type: 'scroll',
             },
             color: seriesColors,
@@ -211,9 +211,9 @@ export class PluginEngine {
 
         if (['line', 'bar', 'scatter'].includes(viz.type)) {
             option.grid = {
-                top: 34,
-                right: 26,
-                bottom: viz.type === 'scatter' ? 46 : 40,
+                top: 32,
+                right: 24,
+                bottom: viz.type === 'scatter' ? 44 : 38,
                 left: 14,
                 containLabel: true,
             };
@@ -221,25 +221,27 @@ export class PluginEngine {
             option.xAxis = {
                 type: 'category',
                 axisLabel: { color: tokens.muted },
-                axisTick: { show: true, alignWithLabel: true, lineStyle: { color: tokens.axisLine, width: 1.5 } },
-                axisLine: { lineStyle: { color: tokens.axisLine, width: 1.5 } },
+                axisTick: { show: true, alignWithLabel: true, lineStyle: { color: tokens.axisLine, width: 1 } },
+                axisLine: { lineStyle: { color: tokens.axisLine, width: 1 } },
             };
             option.yAxis = {
                 type: 'value',
                 splitLine: { lineStyle: { color: tokens.gridLine, type: 'dashed', width: 1 } },
-                axisLine: { show: true, lineStyle: { color: tokens.axisLine, width: 1.5 } },
+                axisLine: { show: true, lineStyle: { color: tokens.axisLine, width: 1 } },
                 axisLabel: { color: tokens.muted },
             };
 
             if (viz.type !== 'scatter') {
                 option.tooltip.axisPointer = {
                     type: 'cross',
-                    lineStyle: { color: tokens.ink, width: 1.5, type: 'dashed' },
-                    crossStyle: { color: tokens.ink, width: 1.5, type: 'dashed' },
+                    lineStyle: { color: tokens.ink, width: 1, type: 'dashed' },
+                    crossStyle: { color: tokens.ink, width: 1, type: 'dashed' },
                     label: {
-                        backgroundColor: tokens.ink,
-                        color: isDark ? tokens.canvas : tokens.surface,
-                        fontWeight: 700,
+                        backgroundColor: tokens.surfaceAlt,
+                        borderColor: tokens.ink,
+                        borderWidth: 1,
+                        color: tokens.text,
+                        fontWeight: 600,
                     },
                 };
             }
@@ -264,8 +266,8 @@ export class PluginEngine {
                     type: 'value',
                     name: xLabel,
                     nameLocation: 'middle',
-                    nameGap: 26,
-                    nameTextStyle: { color: tokens.text, fontWeight: 'bold', fontSize: 11 },
+                    nameGap: 24,
+                    nameTextStyle: { color: tokens.textSecondary, fontWeight: 600, fontSize: 11 },
                     scale: true,
                     splitLine: { show: true, lineStyle: { color: tokens.gridLine, type: 'dashed' } },
                 };
@@ -276,8 +278,8 @@ export class PluginEngine {
                     nameLocation: 'end',
                     nameGap: 14,
                     nameTextStyle: {
-                        color: tokens.text,
-                        fontWeight: 'bold',
+                        color: tokens.textSecondary,
+                        fontWeight: 600,
                         fontSize: 11,
                         width: 88,
                         overflow: 'break',
@@ -291,19 +293,19 @@ export class PluginEngine {
                 option.series = datasets.map((ds) => ({
                     name: ds.player?.gameName || 'Scatter',
                     type: 'scatter',
-                    symbolSize: 11,
+                    symbolSize: 10,
                     itemStyle: {
                         borderColor: tokens.ink,
-                        borderWidth: 1.5,
-                        opacity: 0.92,
+                        borderWidth: 1,
+                        opacity: 0.88,
                     },
                     data: ds.rows.map((r: any) => [round2(r[xField]), round2(r[yField])]),
                 }));
 
                 option.tooltip.formatter = function (params: any) {
-                    return `<div style="font-weight:800;margin-bottom:4px;letter-spacing:0.03em">${params.seriesName}</div>
-                            <div style="font-family:monospace;font-variant-numeric:tabular-nums">${xLabel}: <span style="font-weight:800;color:${params.color}">${params.value[0]}</span></div>
-                            <div style="font-family:monospace;font-variant-numeric:tabular-nums">${yLabel}: <span style="font-weight:800;color:${params.color}">${params.value[1]}</span></div>`;
+                    return `<div style="font-weight:700;margin-bottom:4px">${params.seriesName}</div>
+                            <div style="font-family:monospace;font-variant-numeric:tabular-nums">${xLabel}: <span style="font-weight:700;color:${params.color}">${params.value[0]}</span></div>
+                            <div style="font-family:monospace;font-variant-numeric:tabular-nums">${yLabel}: <span style="font-weight:700;color:${params.color}">${params.value[1]}</span></div>`;
                 };
             } else {
                 if (isAggregateMode) {
@@ -316,16 +318,16 @@ export class PluginEngine {
                         itemStyle:
                             viz.type === 'bar'
                                 ? {
-                                      borderRadius: [3, 3, 0, 0],
+                                      borderRadius: [2, 2, 0, 0],
                                       borderColor: tokens.ink,
-                                      borderWidth: 1.5,
+                                      borderWidth: 1,
                                       color: harmonizeLigneClaireColor(s.color, isDark, idx),
                                   }
                                 : {
                                       borderColor: tokens.ink,
-                                      borderWidth: 1.5,
+                                      borderWidth: 1,
                                   },
-                        lineStyle: viz.type === 'line' ? { width: 2.5 } : undefined,
+                        lineStyle: viz.type === 'line' ? { width: 2 } : undefined,
                         data: datasets.map((ds) => (ds.rows[0] ? round2(ds.rows[0][s.field]) : 0)),
                     }));
                 } else {
@@ -361,22 +363,22 @@ export class PluginEngine {
                                 type: viz.type,
                                 smooth: isLine ? 0.2 : false,
                                 symbol: isLine ? 'circle' : undefined,
-                                symbolSize: isLine ? 7 : undefined,
+                                symbolSize: isLine ? 6 : undefined,
                                 showSymbol: isLine && baseRows.length <= 24,
                                 barMaxWidth: 26,
                                 barGap: '18%',
-                                lineStyle: isLine ? { width: 2.5 } : undefined,
+                                lineStyle: isLine ? { width: 2 } : undefined,
                                 itemStyle: isBar
                                     ? {
-                                          borderRadius: [3, 3, 0, 0],
+                                          borderRadius: [2, 2, 0, 0],
                                           borderColor: tokens.ink,
-                                          borderWidth: 1.5,
+                                          borderWidth: 1,
                                       }
                                     : {
                                           borderColor: tokens.ink,
-                                          borderWidth: 1.5,
+                                          borderWidth: 1,
                                       },
-                                areaStyle: isLine ? { opacity: 0.14 } : undefined,
+                                areaStyle: isLine ? { opacity: 0.12 } : undefined,
                                 data: ds.rows.map((r: any) => round2(r[s.field])),
                             });
                         });
@@ -405,20 +407,20 @@ export class PluginEngine {
                 splitNumber: 4,
                 axisNameGap: 6,
                 axisName: {
-                    color: tokens.text,
+                    color: tokens.textSecondary,
                     fontSize: 10.5,
-                    fontWeight: 'bold',
+                    fontWeight: 600,
                     width: 56,
                     overflow: 'break',
                 },
-                splitLine: { lineStyle: { color: tokens.gridLine, type: 'dashed', width: 1.25 } },
-                axisLine: { lineStyle: { color: tokens.inkSubtle, width: 1.5 } },
+                splitLine: { lineStyle: { color: tokens.gridLine, type: 'dashed', width: 1 } },
+                axisLine: { lineStyle: { color: tokens.gridLine, width: 1 } },
                 splitArea: {
                     show: true,
                     areaStyle: {
                         color: isDark
-                            ? ['rgba(216, 206, 188, 0.02)', 'rgba(216, 206, 188, 0.055)']
-                            : ['rgba(24, 24, 27, 0.015)', 'rgba(24, 24, 27, 0.045)'],
+                            ? ['rgba(237, 231, 219, 0.015)', 'rgba(237, 231, 219, 0.035)']
+                            : ['rgba(53, 48, 42, 0.012)', 'rgba(53, 48, 42, 0.032)'],
                     },
                 },
             };
@@ -427,10 +429,10 @@ export class PluginEngine {
                 {
                     type: 'radar',
                     symbol: 'circle',
-                    symbolSize: 6,
-                    itemStyle: { borderColor: tokens.ink, borderWidth: 1.5 },
-                    lineStyle: { width: 2.25 },
-                    areaStyle: { opacity: 0.15 },
+                    symbolSize: 5,
+                    itemStyle: { borderColor: tokens.ink, borderWidth: 1 },
+                    lineStyle: { width: 2 },
+                    areaStyle: { opacity: 0.13 },
                     data: datasets.map((ds) => ({
                         name: ds.player?.gameName || 'Radar',
                         value: viz.series.map((s) => (ds.rows[0] ? round2(ds.rows[0][s.field]) : 0)),
@@ -445,12 +447,12 @@ export class PluginEngine {
                 radius: ['32%', '58%'],
                 center: ['50%', '46%'],
                 itemStyle: {
-                    borderRadius: 3,
+                    borderRadius: 2,
                     borderColor: tokens.ink,
-                    borderWidth: 2,
+                    borderWidth: 1,
                 },
-                label: { color: tokens.text, width: 76, overflow: 'break', fontWeight: 700, fontSize: 11 },
-                labelLine: { length: 10, length2: 12, lineStyle: { color: tokens.ink, width: 1.25 } },
+                label: { color: tokens.textSecondary, width: 76, overflow: 'break', fontWeight: 500, fontSize: 11 },
+                labelLine: { length: 10, length2: 12, lineStyle: { color: tokens.inkSubtle, width: 1 } },
             };
 
             if (isAggregateMode) {
