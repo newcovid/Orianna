@@ -2,77 +2,523 @@
 @import "tailwindcss";
 
 /* ========================================== */
-/* 关键修复：覆盖 Tailwind v4 默认的系统级暗色模式，强制改为 Class 驱动 */
+/* 强制 Tailwind v4 暗色模式为 Class (.dark) 驱动 */
 /* ========================================== */
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-    --color-primary: #1E293B;
-    --color-accent: #38BDF8;
-}
-
+/* ========================================== */
+/* Ligne Claire (欧漫清晰线条) 色彩与版式变量 */
+/* Day Archival Paper (浅色档案纸) / Night Blueprint Ink (夜间制图墨板) */
+/* ========================================== */
 :root {
-    font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
+    /* Surfaces */
+    --lc-canvas: #F4EFE4;
+    --lc-surface: #FFFDF8;
+    --lc-surface-alt: #F9F5EB;
+    --lc-recessed: #EAE2D2;
+    --lc-paper-grid-dot: rgba(24, 24, 27, 0.11);
+    --lc-paper-grid-line: rgba(24, 24, 27, 0.06);
+
+    /* Ink Borders, Shadows & Typography */
+    --lc-ink: #18181B;
+    --lc-ink-strong: #18181B;
+    --lc-ink-subtle: #C9C0AC;
+    --lc-shadow-ink: #18181B;
+    --lc-text: #18181B;
+    --lc-text-secondary: #3E3B36;
+    --lc-muted: #57534E;
+
+    /* Semantic Flat Comic Inks */
+    --lc-cobalt: #2558A8;
+    --lc-cobalt-hover: #1D478A;
+    --lc-cobalt-soft: #E3ECF8;
+    --lc-cobalt-ink: #FFFDF8;
+
+    --lc-vermilion: #D14932;
+    --lc-vermilion-hover: #B23924;
+    --lc-vermilion-soft: #FBE6E1;
+    --lc-vermilion-ink: #FFFDF8;
+
+    --lc-ochre: #D99429;
+    --lc-ochre-hover: #BD7E1D;
+    --lc-ochre-soft: #FBF0D9;
+    --lc-ochre-ink: #18181B;
+
+    --lc-sage: #27855E;
+    --lc-sage-hover: #1E6B4B;
+    --lc-sage-soft: #E0F2EA;
+    --lc-sage-ink: #FFFDF8;
+
+    --lc-plum: #6B5597;
+    --lc-plum-hover: #56427E;
+    --lc-plum-soft: #EEE9F7;
+    --lc-plum-ink: #FFFDF8;
+
+    --lc-teal: #2A8C96;
+    --lc-teal-soft: #E0F1F3;
+
+    /* Fonts */
+    --font-lc-sans: "Space Grotesk", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    --font-lc-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+    font-family: var(--font-lc-sans);
     font-size: 16px;
     line-height: 24px;
     font-weight: 400;
+    color: var(--lc-text);
+    background-color: var(--lc-canvas);
 
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 
-    /* ========================================== */
-    /* 原生桌面化体验改造 (Native Desktop Experience) */
-    /* ========================================== */
-
-    /* 1. 禁用全局文本选中（防止拖拽出现蓝色背景遮罩） */
+    /* 原生桌面化交互体验 */
     -webkit-user-select: none;
     user-select: none;
-
-    /* 2. 禁用图像、链接等元素的默认拖拽行为（防止鼠标把图片拖出来） */
     -webkit-user-drag: none;
-
-    /* 3. 禁用点击高亮色（消除不必要的网页触控反馈） */
     -webkit-tap-highlight-color: transparent;
 }
 
-/* ========================================== */
-/* 智能放行策略：恢复输入框应有的交互特权     */
-/* ========================================== */
+.dark {
+    /* Night Ink / Drafting Plate */
+    --lc-canvas: #141821;
+    --lc-surface: #1D2330;
+    --lc-surface-alt: #232A3A;
+    --lc-recessed: #10141C;
+    --lc-paper-grid-dot: rgba(216, 206, 188, 0.10);
+    --lc-paper-grid-line: rgba(216, 206, 188, 0.05);
+
+    /* Crisp Parchment Drafting Lines & Deep Ink Relief Shadow */
+    --lc-ink: #D8CEBC;
+    --lc-ink-strong: #EAE3D2;
+    --lc-ink-subtle: #3E475B;
+    --lc-shadow-ink: #090B10;
+    --lc-text: #F4EFE4;
+    --lc-text-secondary: #D4CEC2;
+    --lc-muted: #A39E93;
+
+    /* High-Legibility Dark Comic Inks */
+    --lc-cobalt: #5B93E6;
+    --lc-cobalt-hover: #73A6EE;
+    --lc-cobalt-soft: #1B2A42;
+    --lc-cobalt-ink: #0D121C;
+
+    --lc-vermilion: #EF6F59;
+    --lc-vermilion-hover: #F38672;
+    --lc-vermilion-soft: #381F20;
+    --lc-vermilion-ink: #140B0A;
+
+    --lc-ochre: #EBB04D;
+    --lc-ochre-hover: #F2C16D;
+    --lc-ochre-soft: #332A18;
+    --lc-ochre-ink: #141821;
+
+    --lc-sage: #42B883;
+    --lc-sage-hover: #5AC997;
+    --lc-sage-soft: #163027;
+    --lc-sage-ink: #0A1712;
+
+    --lc-plum: #9B85C9;
+    --lc-plum-hover: #B09CD9;
+    --lc-plum-soft: #27223B;
+    --lc-plum-ink: #110D1C;
+
+    --lc-teal: #4AB3BD;
+    --lc-teal-soft: #162E33;
+}
+
+/* 将 Ligne Claire 语义色注入 Tailwind v4 工具类 (bg-lc-*, text-lc-*, border-lc-*) */
+@theme inline {
+    --color-lc-canvas: var(--lc-canvas);
+    --color-lc-surface: var(--lc-surface);
+    --color-lc-surface-alt: var(--lc-surface-alt);
+    --color-lc-recessed: var(--lc-recessed);
+    --color-lc-ink: var(--lc-ink);
+    --color-lc-ink-strong: var(--lc-ink-strong);
+    --color-lc-ink-subtle: var(--lc-ink-subtle);
+    --color-lc-text: var(--lc-text);
+    --color-lc-text-secondary: var(--lc-text-secondary);
+    --color-lc-muted: var(--lc-muted);
+
+    --color-lc-cobalt: var(--lc-cobalt);
+    --color-lc-cobalt-soft: var(--lc-cobalt-soft);
+    --color-lc-cobalt-ink: var(--lc-cobalt-ink);
+    --color-lc-vermilion: var(--lc-vermilion);
+    --color-lc-vermilion-soft: var(--lc-vermilion-soft);
+    --color-lc-vermilion-ink: var(--lc-vermilion-ink);
+    --color-lc-ochre: var(--lc-ochre);
+    --color-lc-ochre-soft: var(--lc-ochre-soft);
+    --color-lc-ochre-ink: var(--lc-ochre-ink);
+    --color-lc-sage: var(--lc-sage);
+    --color-lc-sage-soft: var(--lc-sage-soft);
+    --color-lc-sage-ink: var(--lc-sage-ink);
+    --color-lc-plum: var(--lc-plum);
+    --color-lc-plum-soft: var(--lc-plum-soft);
+    --color-lc-plum-ink: var(--lc-plum-ink);
+    --color-lc-teal: var(--lc-teal);
+    --color-lc-teal-soft: var(--lc-teal-soft);
+
+    --font-sans: var(--font-lc-sans);
+    --font-mono: var(--font-lc-mono);
+}
+
+html,
+body {
+    background-color: var(--lc-canvas);
+    color: var(--lc-text);
+}
+
+/* 恢复输入框原生编辑与文本选中能力 */
 input,
 textarea,
 [contenteditable="true"] {
-    /* 允许用户在搜索框和输入框中拖拽光标选中文字 */
     -webkit-user-select: auto;
     user-select: auto;
-    /* 允许输入框内的原生内容被拖拽 */
     -webkit-user-drag: auto;
 }
 
-/* 提取全局 UI 组件样式，方便所有页面复用 */
+/* ========================================== */
+/* Ligne Claire 全局可复用组件与印刷工具类      */
+/* ========================================== */
 @layer components {
+    /* 硬偏移墨水阴影（无任何模糊光晕） */
+    .lc-shadow-sm {
+        box-shadow: 2px 2px 0px var(--lc-shadow-ink);
+    }
+
+    .lc-shadow {
+        box-shadow: 3px 3px 0px var(--lc-shadow-ink);
+    }
+
+    .lc-shadow-lg {
+        box-shadow: 5px 5px 0px var(--lc-shadow-ink);
+    }
+
+    /* 建筑制图点阵背景纸 */
+    .lc-paper-grid {
+        background-color: var(--lc-canvas);
+        background-image: radial-gradient(var(--lc-paper-grid-dot) 1.25px, transparent 1.25px);
+        background-size: 20px 20px;
+    }
+
+    /* 建筑制图经纬方格纸（封面、登录页、公开分享页） */
+    .lc-paper-blueprint {
+        background-color: var(--lc-canvas);
+        background-image:
+            linear-gradient(to right, var(--lc-paper-grid-line) 1px, transparent 1px),
+            linear-gradient(to bottom, var(--lc-paper-grid-line) 1px, transparent 1px);
+        background-size: 24px 24px;
+    }
+
+    /* 等宽数字与漫画分镜微标签 */
+    .lc-tabular {
+        font-family: var(--font-lc-mono);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .lc-kicker {
+        font-size: 10px;
+        line-height: 1.2;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        font-weight: 800;
+        color: var(--lc-muted);
+    }
+
+    /* 标准分镜面板卡片（实线墨框 + 硬偏移阴影） */
     .ui-card {
-        @apply bg-white dark:bg-[#1a1a1a] rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 transition-all;
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+        border: 2px solid var(--lc-ink);
+        border-radius: 10px;
+        box-shadow: 3px 3px 0px var(--lc-shadow-ink);
+        transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease, box-shadow 120ms ease;
     }
 
-    .ui-select {
-        @apply w-full bg-gray-50 dark:bg-[#111111] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-700 dark:text-gray-300 outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all cursor-pointer;
+    /* 扁平无阴影内嵌卡片 */
+    .ui-card-flat {
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+        border: 1.5px solid var(--lc-ink);
+        border-radius: 8px;
+        box-shadow: none;
+        transition: border-color 140ms ease, background-color 140ms ease;
     }
 
+    /* 下凹档案槽（次级容器、列表项背景） */
+    .ui-card-recessed {
+        background-color: var(--lc-recessed);
+        color: var(--lc-text);
+        border: 1.5px solid var(--lc-ink-subtle);
+        border-radius: 8px;
+    }
+
+    /* 分镜面板顶栏标题带 */
+    .lc-panel-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.75rem 1rem;
+        background-color: var(--lc-surface-alt);
+        border-bottom: 2px solid var(--lc-ink);
+    }
+
+    /* 触感按压交互（悬浮轻微下压，点击压实） */
+    .lc-interactive {
+        transition: transform 110ms ease, box-shadow 110ms ease, background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+    }
+
+    .lc-interactive:hover:not(:disabled) {
+        transform: translate(1px, 1px);
+        box-shadow: 2px 2px 0px var(--lc-shadow-ink);
+    }
+
+    .lc-interactive:active:not(:disabled) {
+        transform: translate(2px, 2px);
+        box-shadow: 1px 1px 0px var(--lc-shadow-ink);
+    }
+
+    /* 标准 Ligne Claire 实体按钮 */
     .ui-btn {
-        @apply px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.45rem 0.95rem;
+        border-radius: 8px;
+        border: 2px solid var(--lc-ink);
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+        font-size: 0.875rem;
+        font-weight: 700;
+        line-height: 1.25;
+        cursor: pointer;
+        box-shadow: 3px 3px 0px var(--lc-shadow-ink);
+        transition: transform 110ms ease, box-shadow 110ms ease, background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+    }
+
+    .ui-btn:hover:not(:disabled) {
+        background-color: var(--lc-recessed);
+        transform: translate(1px, 1px);
+        box-shadow: 2px 2px 0px var(--lc-shadow-ink);
+    }
+
+    .ui-btn:active:not(:disabled) {
+        transform: translate(2px, 2px);
+        box-shadow: 1px 1px 0px var(--lc-shadow-ink);
+    }
+
+    .ui-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        transform: none;
+        box-shadow: 1px 1px 0px var(--lc-shadow-ink);
     }
 
     .ui-btn-primary {
-        @apply bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-500/20;
+        background-color: var(--lc-cobalt);
+        color: var(--lc-cobalt-ink);
+        border-color: var(--lc-ink);
     }
 
-    /* 联合接管所有滚动条样式，彻底清理各类溢出白边和尺寸问题 */
+    .ui-btn-primary:hover:not(:disabled) {
+        background-color: var(--lc-cobalt-hover);
+        color: var(--lc-cobalt-ink);
+    }
+
+    .ui-btn-danger {
+        background-color: var(--lc-vermilion);
+        color: var(--lc-vermilion-ink);
+        border-color: var(--lc-ink);
+    }
+
+    .ui-btn-danger:hover:not(:disabled) {
+        background-color: var(--lc-vermilion-hover);
+        color: var(--lc-vermilion-ink);
+    }
+
+    .ui-btn-sage {
+        background-color: var(--lc-sage);
+        color: var(--lc-sage-ink);
+        border-color: var(--lc-ink);
+    }
+
+    .ui-btn-sage:hover:not(:disabled) {
+        background-color: var(--lc-sage-hover);
+        color: var(--lc-sage-ink);
+    }
+
+    .ui-btn-ochre {
+        background-color: var(--lc-ochre);
+        color: var(--lc-ochre-ink);
+        border-color: var(--lc-ink);
+    }
+
+    .ui-btn-ochre:hover:not(:disabled) {
+        background-color: var(--lc-ochre-hover);
+        color: var(--lc-ochre-ink);
+    }
+
+    /* 扁平工具图标按钮（工具栏与局部微操作） */
+    .ui-btn-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        border: 2px solid var(--lc-ink);
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+        cursor: pointer;
+        box-shadow: 2px 2px 0px var(--lc-shadow-ink);
+        transition: transform 110ms ease, box-shadow 110ms ease, background-color 110ms ease, color 110ms ease;
+    }
+
+    .ui-btn-icon:hover:not(:disabled) {
+        background-color: var(--lc-recessed);
+        transform: translate(1px, 1px);
+        box-shadow: 1px 1px 0px var(--lc-shadow-ink);
+    }
+
+    .ui-btn-icon:active:not(:disabled) {
+        transform: translate(2px, 2px);
+        box-shadow: none;
+    }
+
+    /* 统一实线墨框下拉选择与输入框 */
+    .ui-select {
+        width: 100%;
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+        border: 2px solid var(--lc-ink);
+        border-radius: 8px;
+        padding: 0.45rem 0.75rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+        outline: none;
+        cursor: pointer;
+        box-shadow: 2px 2px 0px var(--lc-shadow-ink);
+        transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+    }
+
+    .ui-select:focus {
+        border-color: var(--lc-cobalt);
+        box-shadow: 2px 2px 0px var(--lc-cobalt);
+    }
+
+    .ui-select option {
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+    }
+
+    .ui-input {
+        width: 100%;
+        background-color: var(--lc-surface);
+        color: var(--lc-text);
+        border: 2px solid var(--lc-ink);
+        border-radius: 8px;
+        padding: 0.45rem 0.75rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        outline: none;
+        box-shadow: 2px 2px 0px var(--lc-shadow-ink);
+        transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+    }
+
+    .ui-input::placeholder {
+        color: var(--lc-muted);
+        opacity: 0.75;
+    }
+
+    .ui-input:focus {
+        border-color: var(--lc-cobalt);
+        box-shadow: 2px 2px 0px var(--lc-cobalt);
+    }
+
+    .ui-input:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+        background-color: var(--lc-recessed);
+    }
+
+    /* 欧漫印刷徽章印章 */
+    .lc-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.15rem 0.5rem;
+        border-radius: 6px;
+        border: 1.5px solid var(--lc-ink);
+        background-color: var(--lc-recessed);
+        color: var(--lc-text);
+        font-size: 10px;
+        line-height: 1.25;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        font-weight: 800;
+        white-space: nowrap;
+    }
+
+    .lc-badge-cobalt {
+        background-color: var(--lc-cobalt-soft);
+        color: var(--lc-cobalt);
+        border-color: var(--lc-cobalt);
+    }
+
+    .lc-badge-vermilion {
+        background-color: var(--lc-vermilion-soft);
+        color: var(--lc-vermilion);
+        border-color: var(--lc-vermilion);
+    }
+
+    .lc-badge-ochre {
+        background-color: var(--lc-ochre-soft);
+        color: var(--lc-ochre);
+        border-color: var(--lc-ochre);
+    }
+
+    .lc-badge-sage {
+        background-color: var(--lc-sage-soft);
+        color: var(--lc-sage);
+        border-color: var(--lc-sage);
+    }
+
+    .lc-badge-plum {
+        background-color: var(--lc-plum-soft);
+        color: var(--lc-plum);
+        border-color: var(--lc-plum);
+    }
+
+    .lc-badge-solid-cobalt {
+        background-color: var(--lc-cobalt);
+        color: var(--lc-cobalt-ink);
+        border-color: var(--lc-ink);
+    }
+
+    .lc-badge-solid-ochre {
+        background-color: var(--lc-ochre);
+        color: var(--lc-ochre-ink);
+        border-color: var(--lc-ink);
+    }
+
+    .lc-badge-solid-sage {
+        background-color: var(--lc-sage);
+        color: var(--lc-sage-ink);
+        border-color: var(--lc-ink);
+    }
+
+    .lc-badge-solid-vermilion {
+        background-color: var(--lc-vermilion);
+        color: var(--lc-vermilion-ink);
+        border-color: var(--lc-ink);
+    }
+
+    /* 统一扁平实线滚动条 */
     .ui-scrollbar::-webkit-scrollbar,
     .custom-scrollbar::-webkit-scrollbar {
-        width: 6px;
-        height: 6px;
+        width: 7px;
+        height: 7px;
     }
 
     .ui-scrollbar::-webkit-scrollbar-track,
@@ -82,10 +528,16 @@ textarea,
 
     .ui-scrollbar::-webkit-scrollbar-thumb,
     .custom-scrollbar::-webkit-scrollbar-thumb {
-        @apply bg-gray-300 dark:bg-gray-700 rounded-full;
+        background-color: var(--lc-ink-subtle);
+        border-radius: 3px;
+        border: 1px solid var(--lc-ink);
     }
 
-    /* 将滚动条十字交叉角的色块设为透明，消灭白色正方形 BUG */
+    .ui-scrollbar::-webkit-scrollbar-thumb:hover,
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+        background-color: var(--lc-muted);
+    }
+
     .ui-scrollbar::-webkit-scrollbar-corner,
     .custom-scrollbar::-webkit-scrollbar-corner {
         background: transparent;
@@ -94,16 +546,16 @@ textarea,
 
 /* 战绩卡片展开/收起动画 */
 .match-expand-enter-active {
-  transition: max-height 0.25s ease, opacity 0.2s ease;
-  max-height: 600px;
-  overflow: hidden;
+    transition: max-height 0.25s ease, opacity 0.2s ease;
+    max-height: 600px;
+    overflow: hidden;
 }
 .match-expand-leave-active {
-  transition: max-height 0.2s ease, opacity 0.15s ease;
-  overflow: hidden;
+    transition: max-height 0.2s ease, opacity 0.15s ease;
+    overflow: hidden;
 }
 .match-expand-enter-from,
 .match-expand-leave-to {
-  max-height: 0;
-  opacity: 0;
+    max-height: 0;
+    opacity: 0;
 }

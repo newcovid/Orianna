@@ -1,9 +1,15 @@
 // src/core/plugins/engine.ts
 // Visualization builder powered by the hardened Rust `orianna-core` plugin SQL compiler
-// via the unified `DataProvider` abstraction.
+// via the unified `DataProvider` abstraction, styled in Ligne Claire archival aesthetics.
 
 import { METRICS_MAP } from '../../constants/metrics';
 import { getQueueName, getPositionName } from '../../constants/game-dict';
+import {
+    getLigneClaireTokens,
+    getLigneClaireChartPalette,
+    harmonizeLigneClaireColor,
+    isDarkTheme,
+} from '../../assets/ligne-claire';
 import { gameDataService } from '../services/game-data';
 import { dataProvider, type PlayerDataset } from '../providers';
 import type {
@@ -99,9 +105,9 @@ export class PluginEngine {
         query: PluginDataQuery,
         allPlayers: PlayerContext[]
     ): RenderResult {
-        const isDark = document.documentElement.classList.contains('dark');
-        const textColor = isDark ? '#9ca3af' : '#6b7280';
-        const splitLineColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        const isDark = isDarkTheme();
+        const tokens = getLigneClaireTokens(isDark);
+        const palette = getLigneClaireChartPalette(isDark);
         const isAggregateMode = viz.compareMode === 'aggregate' && allPlayers.length > 1;
 
         if (viz.type === 'stat-card') {
@@ -110,9 +116,13 @@ export class PluginEngine {
                 type: 'stat-card',
                 data: datasets.map((ds) => ({
                     player: ds.player,
-                    stats: viz.series.map((s) => {
+                    stats: viz.series.map((s, idx) => {
                         const row = ds.rows[0] || {};
-                        return { label: s.name, value: round2(row[s.field]), color: s.color };
+                        return {
+                            label: s.name,
+                            value: round2(row[s.field]),
+                            color: s.color || palette[idx % palette.length],
+                        };
                     }),
                 })),
             };
@@ -171,50 +181,67 @@ export class PluginEngine {
             };
         }
 
+        const configuredColors = viz.series.map((s) => s.color).filter(Boolean);
+        const seriesColors =
+            configuredColors.length > 0
+                ? viz.series.map((s, idx) => harmonizeLigneClaireColor(s.color, isDark, idx))
+                : palette;
+
         const option: any = {
             tooltip: {
                 trigger: ['radar', 'pie', 'scatter'].includes(viz.type) ? 'item' : 'axis',
                 appendToBody: true,
-                backgroundColor: isDark ? 'rgba(31, 41, 55, 0.9)' : 'rgba(255, 255, 255, 0.9)',
-                borderColor: isDark ? '#374151' : '#e5e7eb',
-                textStyle: { color: isDark ? '#f3f4f6' : '#111827' },
-                backdropFilter: 'blur(4px)',
+                backgroundColor: tokens.surface,
+                borderColor: tokens.ink,
+                borderWidth: 2,
+                borderRadius: 6,
+                textStyle: { color: tokens.text, fontWeight: 600, fontSize: 12 },
+                extraCssText: `box-shadow: 3px 3px 0px ${tokens.shadowInk};`,
             },
             legend: {
                 bottom: 0,
-                textStyle: { color: textColor },
-                icon: 'circle',
+                textStyle: { color: tokens.muted, fontWeight: 700, fontSize: 11 },
+                icon: 'roundRect',
+                itemWidth: 12,
+                itemHeight: 8,
                 type: 'scroll',
             },
-            color:
-                viz.series.map((s) => s.color).filter(Boolean).length > 0
-                    ? viz.series.map((s) => s.color)
-                    : ['#10b981', '#38bdf8', '#8b5cf6', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6'],
+            color: seriesColors,
         };
 
         if (['line', 'bar', 'scatter'].includes(viz.type)) {
             option.grid = {
-                top: 35,
-                right: 30,
-                bottom: viz.type === 'scatter' ? 45 : 40,
-                left: 15,
+                top: 34,
+                right: 26,
+                bottom: viz.type === 'scatter' ? 46 : 40,
+                left: 14,
                 containLabel: true,
             };
 
             option.xAxis = {
                 type: 'category',
-                axisLabel: { color: textColor },
-                axisTick: { show: false },
-                axisLine: { lineStyle: { color: splitLineColor } },
+                axisLabel: { color: tokens.muted },
+                axisTick: { show: true, alignWithLabel: true, lineStyle: { color: tokens.axisLine, width: 1.5 } },
+                axisLine: { lineStyle: { color: tokens.axisLine, width: 1.5 } },
             };
             option.yAxis = {
                 type: 'value',
-                splitLine: { lineStyle: { color: splitLineColor } },
-                axisLabel: { color: textColor },
+                splitLine: { lineStyle: { color: tokens.gridLine, type: 'dashed', width: 1 } },
+                axisLine: { show: true, lineStyle: { color: tokens.axisLine, width: 1.5 } },
+                axisLabel: { color: tokens.muted },
             };
 
             if (viz.type !== 'scatter') {
-                option.tooltip.axisPointer = { type: 'cross', label: { backgroundColor: '#6b7280' } };
+                option.tooltip.axisPointer = {
+                    type: 'cross',
+                    lineStyle: { color: tokens.ink, width: 1.5, type: 'dashed' },
+                    crossStyle: { color: tokens.ink, width: 1.5, type: 'dashed' },
+                    label: {
+                        backgroundColor: tokens.ink,
+                        color: isDark ? tokens.canvas : tokens.surface,
+                        fontWeight: 700,
+                    },
+                };
             }
 
             const isChronological = viz.xAxis?.format === 'index' || viz.xAxis?.format === 'time';
@@ -230,68 +257,75 @@ export class PluginEngine {
                 const xLabel = this.getFieldLabel(xField, query);
                 const yLabel = this.getFieldLabel(yField, query);
 
-                option.legend.show = false;
+                option.legend.show = datasets.length > 1;
 
                 option.xAxis = {
                     ...option.xAxis,
                     type: 'value',
                     name: xLabel,
                     nameLocation: 'middle',
-                    nameGap: 25,
-                    nameTextStyle: { color: textColor, fontWeight: 'bold' },
+                    nameGap: 26,
+                    nameTextStyle: { color: tokens.text, fontWeight: 'bold', fontSize: 11 },
                     scale: true,
-                    splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
+                    splitLine: { show: true, lineStyle: { color: tokens.gridLine, type: 'dashed' } },
                 };
                 option.yAxis = {
                     ...option.yAxis,
                     type: 'value',
                     name: yLabel,
                     nameLocation: 'end',
-                    nameGap: 15,
+                    nameGap: 14,
                     nameTextStyle: {
-                        color: textColor,
+                        color: tokens.text,
                         fontWeight: 'bold',
-                        width: 85,
+                        fontSize: 11,
+                        width: 88,
                         overflow: 'break',
                         align: 'left',
-                        padding: [0, 0, 0, -25],
+                        padding: [0, 0, 0, -24],
                     },
                     scale: true,
-                    splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
+                    splitLine: { show: true, lineStyle: { color: tokens.gridLine, type: 'dashed' } },
                 };
 
                 option.series = datasets.map((ds) => ({
                     name: ds.player?.gameName || 'Scatter',
                     type: 'scatter',
-                    symbolSize: 12,
+                    symbolSize: 11,
                     itemStyle: {
-                        borderColor: isDark ? '#111111' : '#ffffff',
+                        borderColor: tokens.ink,
                         borderWidth: 1.5,
-                        opacity: 0.85,
-                        shadowBlur: 10,
-                        shadowColor: 'rgba(0, 0, 0, 0.1)',
-                        shadowOffsetY: 4,
+                        opacity: 0.92,
                     },
                     data: ds.rows.map((r: any) => [round2(r[xField]), round2(r[yField])]),
                 }));
 
                 option.tooltip.formatter = function (params: any) {
-                    return `<div style="font-weight:bold;margin-bottom:4px">${params.seriesName}</div>
-                            <div>${xLabel}: <span style="font-weight:bold;color:${params.color}">${params.value[0]}</span></div>
-                            <div>${yLabel}: <span style="font-weight:bold;color:${params.color}">${params.value[1]}</span></div>`;
+                    return `<div style="font-weight:800;margin-bottom:4px;letter-spacing:0.03em">${params.seriesName}</div>
+                            <div style="font-family:monospace;font-variant-numeric:tabular-nums">${xLabel}: <span style="font-weight:800;color:${params.color}">${params.value[0]}</span></div>
+                            <div style="font-family:monospace;font-variant-numeric:tabular-nums">${yLabel}: <span style="font-weight:800;color:${params.color}">${params.value[1]}</span></div>`;
                 };
             } else {
                 if (isAggregateMode) {
                     option.xAxis.data = datasets.map((ds) => ds.player?.gameName || '未知');
-                    option.series = viz.series.map((s) => ({
+                    option.series = viz.series.map((s, idx) => ({
                         name: s.name,
                         type: viz.type,
-                        barMaxWidth: 24,
-                        barGap: '20%',
+                        barMaxWidth: 26,
+                        barGap: '18%',
                         itemStyle:
                             viz.type === 'bar'
-                                ? { borderRadius: [4, 4, 0, 0], color: s.color }
-                                : undefined,
+                                ? {
+                                      borderRadius: [3, 3, 0, 0],
+                                      borderColor: tokens.ink,
+                                      borderWidth: 1.5,
+                                      color: harmonizeLigneClaireColor(s.color, isDark, idx),
+                                  }
+                                : {
+                                      borderColor: tokens.ink,
+                                      borderWidth: 1.5,
+                                  },
+                        lineStyle: viz.type === 'line' ? { width: 2.5 } : undefined,
                         data: datasets.map((ds) => (ds.rows[0] ? round2(ds.rows[0][s.field]) : 0)),
                     }));
                 } else {
@@ -299,7 +333,7 @@ export class PluginEngine {
                     if (viz.xAxis?.format === 'index') {
                         option.xAxis.data = Array.from(
                             { length: baseRows.length },
-                            (_, i) => `第${i + 1}场`
+                            (_, i) => `#${i + 1}`
                         );
                     } else if (viz.xAxis?.format === 'time') {
                         option.xAxis.data = baseRows.map((r: any) => {
@@ -325,14 +359,24 @@ export class PluginEngine {
                             option.series.push({
                                 name: datasets.length > 1 ? `${ds.player.gameName} - ${s.name}` : s.name,
                                 type: viz.type,
-                                smooth: isLine,
+                                smooth: isLine ? 0.2 : false,
                                 symbol: isLine ? 'circle' : undefined,
-                                symbolSize: isLine ? 6 : undefined,
-                                showSymbol: false,
-                                barMaxWidth: 24,
-                                barGap: '20%',
-                                itemStyle: isBar ? { borderRadius: [4, 4, 0, 0] } : undefined,
-                                areaStyle: isLine ? { opacity: 0.15 } : undefined,
+                                symbolSize: isLine ? 7 : undefined,
+                                showSymbol: isLine && baseRows.length <= 24,
+                                barMaxWidth: 26,
+                                barGap: '18%',
+                                lineStyle: isLine ? { width: 2.5 } : undefined,
+                                itemStyle: isBar
+                                    ? {
+                                          borderRadius: [3, 3, 0, 0],
+                                          borderColor: tokens.ink,
+                                          borderWidth: 1.5,
+                                      }
+                                    : {
+                                          borderColor: tokens.ink,
+                                          borderWidth: 1.5,
+                                      },
+                                areaStyle: isLine ? { opacity: 0.14 } : undefined,
                                 data: ds.rows.map((r: any) => round2(r[s.field])),
                             });
                         });
@@ -356,22 +400,25 @@ export class PluginEngine {
                     return ind;
                 }),
                 shape: 'polygon',
-                radius: '55%',
-                center: ['50%', '48%'],
+                radius: '48%',
+                center: ['50%', '47%'],
                 splitNumber: 4,
+                axisNameGap: 6,
                 axisName: {
-                    color: isDark ? '#e5e7eb' : '#4b5563',
-                    fontSize: 11,
+                    color: tokens.text,
+                    fontSize: 10.5,
                     fontWeight: 'bold',
+                    width: 56,
+                    overflow: 'break',
                 },
-                splitLine: { lineStyle: { color: splitLineColor } },
-                axisLine: { lineStyle: { color: splitLineColor } },
+                splitLine: { lineStyle: { color: tokens.gridLine, type: 'dashed', width: 1.25 } },
+                axisLine: { lineStyle: { color: tokens.inkSubtle, width: 1.5 } },
                 splitArea: {
                     show: true,
                     areaStyle: {
                         color: isDark
-                            ? ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.05)']
-                            : ['rgba(0,0,0,0.02)', 'rgba(0,0,0,0.05)'],
+                            ? ['rgba(216, 206, 188, 0.02)', 'rgba(216, 206, 188, 0.055)']
+                            : ['rgba(24, 24, 27, 0.015)', 'rgba(24, 24, 27, 0.045)'],
                     },
                 },
             };
@@ -381,8 +428,8 @@ export class PluginEngine {
                     type: 'radar',
                     symbol: 'circle',
                     symbolSize: 6,
-                    itemStyle: { borderWidth: 2 },
-                    lineStyle: { width: 2 },
+                    itemStyle: { borderColor: tokens.ink, borderWidth: 1.5 },
+                    lineStyle: { width: 2.25 },
                     areaStyle: { opacity: 0.15 },
                     data: datasets.map((ds) => ({
                         name: ds.player?.gameName || 'Radar',
@@ -395,17 +442,15 @@ export class PluginEngine {
         if (viz.type === 'pie') {
             const commonPieSeries = {
                 type: 'pie',
-                radius: ['28%', '45%'],
-                center: ['50%', '45%'],
+                radius: ['32%', '58%'],
+                center: ['50%', '46%'],
                 itemStyle: {
-                    borderRadius: 8,
-                    borderColor: isDark ? '#111111' : '#ffffff',
-                    borderWidth: 2.5,
-                    shadowBlur: 10,
-                    shadowColor: 'rgba(0, 0, 0, 0.1)',
+                    borderRadius: 3,
+                    borderColor: tokens.ink,
+                    borderWidth: 2,
                 },
-                label: { color: textColor, width: 70, overflow: 'break' },
-                labelLine: { length: 10, length2: 12 },
+                label: { color: tokens.text, width: 76, overflow: 'break', fontWeight: 700, fontSize: 11 },
+                labelLine: { length: 10, length2: 12, lineStyle: { color: tokens.ink, width: 1.25 } },
             };
 
             if (isAggregateMode) {

@@ -1,112 +1,201 @@
 <!-- src/views/HubAuth.vue -->
 <template>
-  <div class="min-h-screen w-full flex items-center justify-center bg-gray-50 dark:bg-[#111111] text-gray-900 dark:text-gray-100 p-4 transition-colors duration-300 relative overflow-hidden">
-    <!-- Decorative backdrop glow -->
-    <div class="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl"></div>
-    <div class="pointer-events-none absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-emerald-500/15 blur-3xl"></div>
+  <div class="min-h-screen w-full lc-paper-blueprint text-lc-text p-4 sm:p-8 flex items-center justify-center relative overflow-hidden">
+    <!-- Architectural Drafting Margin Frame (visible on sm+ viewports, zero blur) -->
+    <div class="pointer-events-none hidden sm:block fixed inset-5 border-2 border-lc-ink-subtle rounded-lg z-0">
+      <!-- Top-Left Corner Tick -->
+      <svg class="absolute -top-0.5 -left-0.5 w-6 h-6 text-lc-ink" viewBox="0 0 24 24" fill="none">
+        <path d="M1 23V1H23" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" />
+        <rect x="6" y="6" width="3" height="3" fill="currentColor" />
+      </svg>
+      <!-- Top-Right Corner Tick -->
+      <svg class="absolute -top-0.5 -right-0.5 w-6 h-6 text-lc-ink" viewBox="0 0 24 24" fill="none">
+        <path d="M23 23V1H1" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" />
+        <rect x="15" y="6" width="3" height="3" fill="currentColor" />
+      </svg>
+      <!-- Bottom-Left Corner Tick -->
+      <svg class="absolute -bottom-0.5 -left-0.5 w-6 h-6 text-lc-ink" viewBox="0 0 24 24" fill="none">
+        <path d="M1 1V23H23" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" />
+        <rect x="6" y="15" width="3" height="3" fill="currentColor" />
+      </svg>
+      <!-- Bottom-Right Corner Tick -->
+      <svg class="absolute -bottom-0.5 -right-0.5 w-6 h-6 text-lc-ink" viewBox="0 0 24 24" fill="none">
+        <path d="M23 1V23H1" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" />
+        <rect x="15" y="15" width="3" height="3" fill="currentColor" />
+      </svg>
 
-    <div class="w-full max-w-md ui-card p-7 md:p-8 shadow-xl border border-gray-200/80 dark:border-gray-800/80 relative z-10">
-      <div class="flex flex-col items-center text-center mb-6">
-        <div class="w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-3">
-          <img src="../assets/logo.svg" alt="Orianna" class="w-10 h-10" />
+      <!-- Subtle Archival Corner Metadata -->
+      <div class="absolute top-3 left-8 lc-kicker flex items-center gap-2">
+        <span class="inline-block w-2 h-2 bg-lc-cobalt border border-lc-ink"></span>
+        <span>ORIANNA ARCHIVE // PORTAL COVER</span>
+      </div>
+      <div class="absolute top-3 right-8 lc-kicker lc-tabular">
+        PLATE 00 · GATEWAY
+      </div>
+      <div class="absolute bottom-3 left-8 lc-kicker">
+        READ-ONLY ANALYTICS · ZERO LOCAL CREDENTIALS
+      </div>
+      <div class="absolute bottom-3 right-8 lc-kicker lc-tabular">
+        {{ isDark ? 'NIGHT BLUEPRINT INK' : 'DAY ARCHIVAL PAPER' }}
+      </div>
+    </div>
+
+    <!-- Main Cover-Page Auth Card -->
+    <div class="w-full max-w-md ui-card lc-shadow-lg overflow-hidden relative z-10">
+      <!-- Comic-Strip Plate Header -->
+      <div class="lc-panel-header">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-xs bg-lc-cobalt border-[1.5px] border-lc-ink shrink-0"></span>
+          <span class="lc-kicker text-lc-text truncate">PL.00 // HUB ACCESS</span>
         </div>
-        <h1 class="text-2xl font-black tracking-tight text-gray-900 dark:text-white">Orianna Hub</h1>
-        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-          英雄联盟全量对局分析 · 云端门户与车队数据中心
-        </p>
+        <div class="flex items-center gap-2 shrink-0">
+          <span
+            class="lc-badge"
+            :class="registrationMode === 'invite' ? 'lc-badge-ochre' : registrationMode === 'open' ? 'lc-badge-sage' : 'lc-badge-vermilion'"
+          >
+            {{ registrationMode === 'invite' ? '邀请制' : registrationMode === 'open' ? '开放注册' : '关闭注册' }}
+          </span>
+          <button
+            type="button"
+            @click="toggleTheme"
+            class="ui-btn-icon w-7 h-7"
+            :title="isDark ? '切换为浅色档案纸' : '切换为夜间制图墨板'"
+          >
+            <Sun v-if="isDark" class="w-3.5 h-3.5 text-lc-ochre" />
+            <Moon v-else class="w-3.5 h-3.5 text-lc-cobalt" />
+          </button>
+        </div>
       </div>
 
-      <!-- Mode Switcher -->
-      <div
-        v-if="registrationMode !== 'closed'"
-        class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-black/30 border border-gray-200/60 dark:border-gray-800 mb-6"
-      >
-        <button
-          type="button"
-          @click="mode = 'login'; errorMsg = ''"
-          class="py-2 rounded-lg text-xs font-bold transition-all"
-          :class="mode === 'login' ? 'bg-white dark:bg-[#222] text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"
-        >
-          账号登录
-        </button>
-        <button
-          type="button"
-          @click="mode = 'register'; errorMsg = ''"
-          class="py-2 rounded-lg text-xs font-bold transition-all"
-          :class="mode === 'register' ? 'bg-white dark:bg-[#222] text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"
-        >
-          {{ registrationMode === 'invite' ? '邀请码注册' : '新用户注册' }}
-        </button>
-      </div>
-
-      <form @submit.prevent="handleSubmit" class="flex flex-col gap-4">
-        <div>
-          <label class="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1.5">用户名</label>
-          <input
-            v-model.trim="username"
-            type="text"
-            required
-            autocomplete="username"
-            placeholder="请输入 3~32 位字母/数字/下划线"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-black/30 border border-gray-200 dark:border-gray-700 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
-          />
+      <!-- Card Body -->
+      <div class="p-6 sm:p-8 flex flex-col">
+        <!-- Cover Emblem & Editorial Masthead -->
+        <div class="flex flex-col items-center text-center mb-6">
+          <div class="w-full flex items-center justify-center gap-4 mb-4">
+            <div class="h-0.5 flex-1 bg-lc-ink"></div>
+            <div class="w-16 h-16 rounded-lg bg-lc-surface-alt border-2 border-lc-ink lc-shadow-sm flex items-center justify-center shrink-0">
+              <img src="../assets/logo.svg" alt="Orianna" class="w-11 h-11" />
+            </div>
+            <div class="h-0.5 flex-1 bg-lc-ink"></div>
+          </div>
+          <span class="lc-kicker mb-1">CLOUD DOSSIER &amp; SQUAD HUB</span>
+          <h1 class="text-2xl font-black tracking-tight text-lc-text">Orianna Hub</h1>
+          <p class="text-xs text-lc-muted mt-1.5 leading-relaxed">
+            英雄联盟全量对局分析 · 云端门户与车队数据中心
+          </p>
         </div>
 
-        <div>
-          <label class="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1.5">密码</label>
-          <input
-            v-model="password"
-            type="password"
-            required
-            :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-            placeholder="至少 8 位密码"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-black/30 border border-gray-200 dark:border-gray-700 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
-          />
-        </div>
-
-        <div v-if="mode === 'register' && registrationMode === 'invite'">
-          <label class="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1.5">邀请码</label>
-          <input
-            v-model.trim="inviteCode"
-            type="text"
-            required
-            placeholder="请输入实例管理员签发的邀请码"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-black/30 border border-gray-200 dark:border-gray-700 text-sm font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
-          />
-        </div>
-
+        <!-- Mode Switcher -->
         <div
-          v-if="errorMsg"
-          class="text-xs font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-xl px-3.5 py-2.5"
+          v-if="registrationMode !== 'closed'"
+          class="grid grid-cols-2 gap-1.5 p-1.5 rounded-lg bg-lc-recessed border-2 border-lc-ink mb-6"
         >
-          {{ errorMsg }}
+          <button
+            type="button"
+            @click="mode = 'login'; errorMsg = ''"
+            class="py-2 rounded-md text-xs font-extrabold transition-all cursor-pointer border-2"
+            :class="mode === 'login'
+              ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-ink lc-shadow-sm'
+              : 'bg-transparent border-transparent text-lc-muted hover:text-lc-text'"
+          >
+            账号登录
+          </button>
+          <button
+            type="button"
+            @click="mode = 'register'; errorMsg = ''"
+            class="py-2 rounded-md text-xs font-extrabold transition-all cursor-pointer border-2"
+            :class="mode === 'register'
+              ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-ink lc-shadow-sm'
+              : 'bg-transparent border-transparent text-lc-muted hover:text-lc-text'"
+          >
+            {{ registrationMode === 'invite' ? '邀请码注册' : '新用户注册' }}
+          </button>
         </div>
 
-        <button
-          type="submit"
-          :disabled="submitting"
-          class="mt-1 w-full py-2.5 rounded-xl font-bold text-sm text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 shadow-md shadow-indigo-500/20 transition-all flex items-center justify-center gap-2"
-        >
-          <Loader2 v-if="submitting" class="w-4 h-4 animate-spin" />
-          <span>{{ mode === 'login' ? '登录门户' : '创建账号并进入' }}</span>
-        </button>
-      </form>
+        <!-- Auth Form -->
+        <form @submit.prevent="handleSubmit" class="flex flex-col gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-extrabold text-lc-text">用户名</label>
+              <span class="lc-kicker">USERNAME</span>
+            </div>
+            <input
+              v-model.trim="username"
+              type="text"
+              required
+              autocomplete="username"
+              placeholder="请输入 3~32 位字母/数字/下划线"
+              class="ui-input py-2.5"
+            />
+          </div>
 
-      <div class="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between text-[11px] text-gray-400">
-        <span>
-          注册策略:
-          <strong class="text-gray-600 dark:text-gray-300">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-extrabold text-lc-text">密码</label>
+              <span class="lc-kicker">PASSWORD</span>
+            </div>
+            <input
+              v-model="password"
+              type="password"
+              required
+              :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+              placeholder="至少 8 位密码"
+              class="ui-input py-2.5"
+            />
+          </div>
+
+          <div v-if="mode === 'register' && registrationMode === 'invite'">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-extrabold text-lc-text">邀请码</label>
+              <span class="lc-kicker text-lc-ochre">INVITE KEY</span>
+            </div>
+            <input
+              v-model.trim="inviteCode"
+              type="text"
+              required
+              placeholder="请输入实例管理员签发的邀请码"
+              class="ui-input py-2.5 lc-tabular"
+            />
+          </div>
+
+          <div
+            v-if="errorMsg"
+            class="flex items-start gap-2 text-xs font-bold text-lc-vermilion bg-lc-vermilion-soft border-2 border-lc-vermilion rounded-lg px-3.5 py-2.5"
+          >
+            <AlertCircle class="w-4 h-4 shrink-0 mt-0.5" />
+            <span class="leading-relaxed">{{ errorMsg }}</span>
+          </div>
+
+          <button
+            type="submit"
+            :disabled="submitting"
+            class="mt-1 w-full ui-btn ui-btn-primary py-2.5 text-sm font-black"
+          >
+            <Loader2 v-if="submitting" class="w-4 h-4 animate-spin" />
+            <LogIn v-else-if="mode === 'login'" class="w-4 h-4" />
+            <UserPlus v-else class="w-4 h-4" />
+            <span>{{ mode === 'login' ? '登录门户' : '创建账号并进入' }}</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- Archival Footer Bar -->
+      <div class="px-6 py-3 bg-lc-surface-alt border-t-2 border-lc-ink flex items-center justify-between text-[11px] text-lc-muted">
+        <span class="flex items-center gap-1.5 font-semibold">
+          <ShieldCheck class="w-3.5 h-3.5 text-lc-sage shrink-0" />
+          <span>注册策略：</span>
+          <strong class="text-lc-text">
             {{ registrationMode === 'invite' ? '邀请制' : registrationMode === 'open' ? '开放注册' : '已关闭' }}
           </strong>
         </span>
         <button
           type="button"
           @click="toggleTheme"
-          class="inline-flex items-center gap-1 hover:text-indigo-500 transition-colors"
+          class="inline-flex items-center gap-1.5 font-bold text-lc-text hover:text-lc-cobalt transition-colors cursor-pointer"
         >
-          <Sun v-if="isDark" class="w-3.5 h-3.5" />
-          <Moon v-else class="w-3.5 h-3.5" />
-          <span>{{ isDark ? '浅色' : '深色' }}</span>
+          <Sun v-if="isDark" class="w-3.5 h-3.5 text-lc-ochre" />
+          <Moon v-else class="w-3.5 h-3.5 text-lc-cobalt" />
+          <span>{{ isDark ? '浅色纸页' : '夜间墨板' }}</span>
         </button>
       </div>
     </div>
@@ -116,7 +205,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Loader2, Moon, Sun } from 'lucide-vue-next';
+import { AlertCircle, Loader2, LogIn, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-vue-next';
 import { getHubProvider } from '../core/providers';
 import { useUserStore } from '../store/user';
 import { usePluginStore } from '../store/plugins';

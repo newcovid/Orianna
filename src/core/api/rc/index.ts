@@ -2,6 +2,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { lcuApi } from '../lcu/index';
 
+const IS_DEV = import.meta.env.DEV;
+
 export class LeagueRcApi {
 
     public async request<T>(method: string, endpoint: string, body?: any, params?: Record<string, string>): Promise<T> {
@@ -17,7 +19,9 @@ export class LeagueRcApi {
         }
 
         const requestBodyStr = body ? JSON.stringify(body) : null;
-        console.log(`%c[RC 出站请求] ${method} ${url}`, 'color: #f59e0b; font-weight: bold;');
+        if (IS_DEV) {
+            console.log(`%c[RC 出站请求] ${method} ${url}`, 'color: #f59e0b; font-weight: bold;');
+        }
 
         try {
             const responseStr: string = await invoke('rc_request', {
@@ -33,17 +37,19 @@ export class LeagueRcApi {
             let parsed;
             try {
                 parsed = JSON.parse(responseStr);
-            } catch (jsonErr) {
+            } catch {
                 throw new Error(`RC 返回了非 JSON 格式的数据`);
             }
 
-            if (parsed && typeof parsed === 'object' && parsed.errorCode && parsed.message) {
+            if (parsed && typeof parsed === 'object' && parsed.errorCode && parsed.message && IS_DEV) {
                 console.error(`%c[RC 业务异常] ${parsed.errorCode}: ${parsed.message}`, 'color: #ef4444;');
             }
 
             return parsed;
         } catch (err: any) {
-            console.error(`%c[RC 请求崩溃] ${url} -> ${err.message || err}`, 'color: #ef4444; font-weight: bold;');
+            if (IS_DEV) {
+                console.error(`%c[RC 请求崩溃] ${url} -> ${err.message || err}`, 'color: #ef4444; font-weight: bold;');
+            }
             throw err;
         }
     }

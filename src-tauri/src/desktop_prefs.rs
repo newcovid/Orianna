@@ -145,6 +145,12 @@ pub fn show_and_focus_main(app: &AppHandle) {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+        #[cfg(windows)]
+        {
+            if let Ok(hwnd) = win.hwnd() {
+                crate::single_instance::bring_hwnd_to_front(hwnd.0);
+            }
+        }
     }
 }
 

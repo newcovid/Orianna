@@ -67,8 +67,8 @@ export class LcuSgpIngestor implements MatchIngestor {
         }
     }
 
-    async connect(): Promise<IngestorContext> {
-        const auth = await lcuApi.connect();
+    async connect(options?: { silent?: boolean }): Promise<IngestorContext> {
+        const auth = await lcuApi.connect(options);
         const localServerId = resolveLocalSgpServerId(auth.region, auth.rso_platform_id);
         sgpApi.setLocalSgpServerId(localServerId);
         this.context = {
@@ -83,6 +83,8 @@ export class LcuSgpIngestor implements MatchIngestor {
     disconnect(): void {
         this.context = null;
         this.credentialsReady = false;
+        lcuApi.disconnect();
+        sgpApi.setLocalSgpServerId(null);
         sgpApi.setEntitlementsToken(null);
         sgpApi.setLeagueSessionToken(null);
     }
@@ -117,8 +119,13 @@ export class LcuSgpIngestor implements MatchIngestor {
     }
 
     private isUnauthorizedError(error: any): boolean {
-        const errStr = typeof error === 'object' ? JSON.stringify(error) : String(error);
+        const errStr = error instanceof Error
+            ? error.message
+            : typeof error === 'object'
+                ? JSON.stringify(error)
+                : String(error);
         return (
+            error?.statusCode === 401 ||
             error?.status?.status_code === 401 ||
             error?.response?.status === 401 ||
             errStr.includes('401') ||
@@ -139,7 +146,9 @@ export class LcuSgpIngestor implements MatchIngestor {
     }
 
     async getGameflowPhase(): Promise<string> {
-        return lcuApi.request<string>('GET', '/lol-gameflow/v1/gameflow-phase');
+        return lcuApi.request<string>('GET', '/lol-gameflow/v1/gameflow-phase', undefined, {
+            silent: true,
+        });
     }
 
     async fetchMatchHistory(
@@ -200,7 +209,16 @@ export class LcuSgpIngestor implements MatchIngestor {
 
     async getCrossServerSummoner(targetServerId: string, puuid: string): Promise<any[]> {
         await this.ensureReady();
-        const res = await sgpApi.getSummonerByPuuid(targetServerId, puuid);
-        return res.data || [];
+        try {
+            const res = await sgpApi.getSummonerByPuuid(targetServerId, puuid);
+            return res.data || [];
+        } catch (err) {
+            if (this.isUnauthorizedError(err)) {
+                await this.refreshCredentials();
+                const res = await sgpApi.getSummonerByPuuid(targetServerId, puuid);
+                return res.data || [];
+            }
+            throw err;
+        }
     }
 }

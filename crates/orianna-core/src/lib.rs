@@ -277,4 +277,144 @@ mod integration_tests {
         assert_eq!(legacy_stats.matches_inserted, 1);
         assert_eq!(legacy_stats.participants_upserted, 1);
     }
+
+    #[test]
+    fn migrates_v1_schema_to_v2_idempotently() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        // Simulate an existing v1 database (user_version = 1, without hub_synced_at columns)
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE matches (
+                platform_id TEXT NOT NULL,
+                game_id INTEGER NOT NULL,
+                game_creation INTEGER NOT NULL DEFAULT 0,
+                game_duration INTEGER NOT NULL DEFAULT 0,
+                game_mode TEXT NOT NULL DEFAULT '',
+                game_type TEXT NOT NULL DEFAULT '',
+                game_version TEXT NOT NULL DEFAULT '',
+                queue_id INTEGER NOT NULL DEFAULT 0,
+                map_id INTEGER NOT NULL DEFAULT 0,
+                season_id INTEGER NOT NULL DEFAULT 0,
+                end_of_game_result TEXT NOT NULL DEFAULT '',
+                ingest_source TEXT NOT NULL DEFAULT 'sgp',
+                teams_json TEXT NOT NULL DEFAULT '[]',
+                created_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (platform_id, game_id)
+             );
+             CREATE TABLE match_timelines (
+                platform_id TEXT NOT NULL,
+                game_id INTEGER NOT NULL,
+                frame_interval INTEGER NOT NULL DEFAULT 60000,
+                summary_json TEXT NOT NULL,
+                fetched_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (platform_id, game_id),
+                FOREIGN KEY (platform_id, game_id) REFERENCES matches(platform_id, game_id) ON DELETE CASCADE
+             );
+             INSERT INTO matches (platform_id, game_id, game_creation) VALUES ('TENCENT_HN1', 10001, 1765000010001);
+             INSERT INTO match_timelines (platform_id, game_id, summary_json) VALUES ('TENCENT_HN1', 10001, '{\"frame_interval\":60000,\"frames\":[],\"key_events\":[]}');
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+
+        schema::run_migrations(&mut conn).unwrap();
+
+        let version: i32 = conn
+            .query_row("PRAGMA user_version;", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+
+        let unsynced_matches: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM matches WHERE hub_synced_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let unsynced_timelines: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM match_timelines WHERE hub_synced_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unsynced_matches, 1);
+        assert_eq!(unsynced_timelines, 1);
+
+        // Verify idempotency even if user_version is rolled back to 1 with columns already present
+        conn.pragma_update(None, "user_version", 1i32).unwrap();
+        schema::run_migrations(&mut conn).unwrap();
+        let version_after: i32 = conn
+            .query_row("PRAGMA user_version;", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version_after, 2);
+    }
+
+    #[test]
+    fn tracks_unsynced_hub_matches_and_timelines() {
+        let db = OriannaDb::open_in_memory().unwrap();
+        let g1 = parse_sgp_game_summary(&sample_sgp_game(3001, 420), "TENCENT_HN1").unwrap();
+        let g2 = parse_sgp_game_summary(&sample_sgp_game(3002, 420), "TENCENT_HN1").unwrap();
+        let g3 = parse_sgp_game_summary(&sample_sgp_game(3003, 440), "TENCENT_HN1").unwrap();
+        db.upsert_matches(&[g1, g2, g3]).unwrap();
+
+        let tl = parse_sgp_timeline(&json!({
+            "json": {
+                "frameInterval": 60000,
+                "participants": [{ "participantId": 1, "puuid": "puuid-1" }],
+                "frames": []
+            }
+        }))
+        .unwrap();
+        db.upsert_timeline("TENCENT_HN1", 3001, &tl).unwrap();
+        db.upsert_timeline("TENCENT_HN1", 3003, &tl).unwrap();
+
+        assert_eq!(db.count_unsynced_hub().unwrap(), (3, 2));
+
+        // Newest 2 unsynced matches (game_creation = base + game_id -> 3003, 3002)
+        let batch = db.list_unsynced_matches(2).unwrap();
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].match_info.game_id, 3003);
+        assert_eq!(batch[0].participants.len(), 10);
+        assert_eq!(batch[1].match_info.game_id, 3002);
+
+        let keys: Vec<(String, i64)> = batch
+            .iter()
+            .map(|b| (b.match_info.platform_id.clone(), b.match_info.game_id))
+            .collect();
+        let marked = db.mark_matches_hub_synced(&keys).unwrap();
+        assert_eq!(marked, 2);
+        assert_eq!(db.count_unsynced_hub().unwrap(), (1, 2));
+
+        // Re-upserting an already-synced match must preserve hub_synced_at
+        let g3_again = parse_sgp_game_summary(&sample_sgp_game(3003, 440), "TENCENT_HN1").unwrap();
+        db.upsert_matches(&[g3_again]).unwrap();
+        assert_eq!(db.count_unsynced_hub().unwrap(), (1, 2));
+
+        // Only 3003's timeline has a synced parent match so far
+        let ready_tls = db.list_ready_unsynced_timelines(10).unwrap();
+        assert_eq!(ready_tls.len(), 1);
+        assert_eq!(ready_tls[0].1, 3003);
+
+        // General list_unsynced_timelines returns both, prioritizing synced parent first
+        let all_tls = db.list_unsynced_timelines(10).unwrap();
+        assert_eq!(all_tls.len(), 2);
+        assert_eq!(all_tls[0].1, 3003);
+        assert_eq!(all_tls[1].1, 3001);
+
+        db.mark_timeline_hub_synced("TENCENT_HN1", 3003).unwrap();
+        assert_eq!(db.count_unsynced_hub().unwrap(), (1, 1));
+
+        // Re-upserting identical timeline preserves hub_synced_at
+        db.upsert_timeline("TENCENT_HN1", 3003, &tl).unwrap();
+        assert_eq!(db.count_unsynced_hub().unwrap(), (1, 1));
+
+        // Mark remaining match & timeline synced
+        let rest = db.list_unsynced_matches(10).unwrap();
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].match_info.game_id, 3001);
+        db.mark_matches_hub_synced(&[("TENCENT_HN1".into(), 3001)])
+            .unwrap();
+        db.mark_timeline_hub_synced("TENCENT_HN1", 3001).unwrap();
+        assert_eq!(db.count_unsynced_hub().unwrap(), (0, 0));
+    }
 }

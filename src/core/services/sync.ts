@@ -56,8 +56,10 @@ export class SyncService {
 
             // Full 10-player batch upsert in a single Rust SQLite WAL transaction.
             const stats = await dataProvider.ingestSgpGames(games, serverId);
-            // Fire-and-forget opt-in cloud sync (never blocks local UX, never sends LCU/SGP tokens).
-            cloudSyncService.enqueueSgpGames(games, serverId);
+            // Schedule debounced Rust SQLite -> Hub sync (never blocks local UX, never sends LCU/SGP tokens).
+            if (stats.matchesInserted > 0 || stats.matchesProcessed > 0) {
+                cloudSyncService.scheduleAutoFlush(1200);
+            }
             const gameIds = games
                 .map((g) => ({
                     platformId: serverId,
@@ -93,7 +95,7 @@ export class SyncService {
 
         const resolvedPlatform = platformId === 'LEGACY' ? serverId : platformId;
         await dataProvider.ingestSgpTimeline(resolvedPlatform, gameId, timeline);
-        cloudSyncService.enqueueTimeline(resolvedPlatform, gameId, timeline);
+        cloudSyncService.scheduleAutoFlush(1500);
         return true;
     }
 }

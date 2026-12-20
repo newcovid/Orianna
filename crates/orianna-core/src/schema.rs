@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use crate::error::CoreResult;
 use crate::metrics::{META_COLUMNS, STAT_COLUMNS};
 
-pub const LATEST_SCHEMA_VERSION: i32 = 1;
+pub const LATEST_SCHEMA_VERSION: i32 = 2;
 
 pub fn configure_connection(conn: &Connection) -> CoreResult<()> {
     conn.execute_batch(
@@ -111,7 +111,40 @@ pub fn run_migrations(conn: &mut Connection) -> CoreResult<()> {
         tx.pragma_update(None, "user_version", 1i32)?;
     }
 
+    if current_version < 2 {
+        migrate_to_v2(&tx)?;
+        tx.pragma_update(None, "user_version", 2i32)?;
+    }
+
     tx.commit()?;
+    Ok(())
+}
+
+fn table_has_column(conn: &Connection, table: &str, column: &str) -> CoreResult<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({});", table))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name.eq_ignore_ascii_case(column) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn migrate_to_v2(conn: &Connection) -> CoreResult<()> {
+    if !table_has_column(conn, "matches", "hub_synced_at")? {
+        conn.execute_batch("ALTER TABLE matches ADD COLUMN hub_synced_at INTEGER;")?;
+    }
+    if !table_has_column(conn, "match_timelines", "hub_synced_at")? {
+        conn.execute_batch("ALTER TABLE match_timelines ADD COLUMN hub_synced_at INTEGER;")?;
+    }
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_matches_hub_synced
+            ON matches(hub_synced_at, game_creation DESC);
+         CREATE INDEX IF NOT EXISTS idx_timelines_hub_synced
+            ON match_timelines(hub_synced_at, fetched_at DESC);",
+    )?;
     Ok(())
 }
 

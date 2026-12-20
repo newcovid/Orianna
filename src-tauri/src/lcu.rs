@@ -4,10 +4,10 @@
 use orianna_core::security::{is_sgp_host, parse_lockfile_content, validate_proxy_url};
 use reqwest::{Client, Method};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use sysinfo::{ProcessRefreshKind, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, System, UpdateKind};
 use tauri::State;
 
 /// Shared pooled HTTP clients managed by Tauri state.
@@ -68,6 +68,55 @@ fn read_lockfile(path: &Path) -> Option<(u32, u16, String)> {
     parse_lockfile_content(&content)
 }
 
+/// Targeted single-PID liveness check (zero full-system process enumeration) so stale
+/// lockfiles left behind after a crash or client exit are never mistaken for a live client.
+fn is_pid_alive_for_process(pid: u32, expected_name_substr: &str) -> bool {
+    if pid == 0 {
+        return false;
+    }
+
+    let mut sys = System::new();
+    let target = Pid::from_u32(pid);
+    if sys.refresh_process_specifics(target, ProcessRefreshKind::new()) {
+        if let Some(proc_) = sys.process(target) {
+            let name = proc_.name().to_lowercase();
+            if !name.is_empty() && !name.contains(expected_name_substr) {
+                // OS recycled the PID for an unrelated process — lockfile is stale.
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Under Windows anti-cheat (e.g. Tencent ACE), `OpenProcess` with read access may fail
+    // with `ERROR_ACCESS_DENIED` even while the target PID is alive. Distinguish that from
+    // a genuinely exited PID (`ERROR_INVALID_PARAMETER`).
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, GetLastError, ERROR_ACCESS_DENIED, STILL_ACTIVE,
+        };
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if !handle.is_null() {
+                let mut exit_code: u32 = 0;
+                let ok = GetExitCodeProcess(handle, &mut exit_code);
+                CloseHandle(handle);
+                return ok != 0 && exit_code == (STILL_ACTIVE as u32);
+            }
+            if GetLastError() == ERROR_ACCESS_DENIED {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
 fn try_read_riot_client_lockfile() -> Option<(u16, String)> {
     let local_app_data = std::env::var_os("LOCALAPPDATA")?;
     let lockfile = PathBuf::from(local_app_data)
@@ -75,7 +124,10 @@ fn try_read_riot_client_lockfile() -> Option<(u16, String)> {
         .join("Riot Client")
         .join("Config")
         .join("lockfile");
-    let (_, port, token) = read_lockfile(&lockfile)?;
+    let (pid, port, token) = read_lockfile(&lockfile)?;
+    if !is_pid_alive_for_process(pid, "riotclient") {
+        return None;
+    }
     Some((port, token))
 }
 
@@ -109,7 +161,7 @@ fn read_tencent_lol_registry_paths() -> Vec<PathBuf> {
     Vec::new()
 }
 
-fn try_find_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
+fn try_find_live_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(dir) = exe_dir {
         candidates.push(dir.join("lockfile"));
@@ -120,15 +172,34 @@ fn try_find_lcu_lockfile(exe_dir: Option<&Path>) -> Option<(u32, u16, String)> {
     candidates.extend(read_tencent_lol_registry_paths());
     // Common Riot / Tencent WeGame LeagueClient install locations on Windows
     for drive in ["C:", "D:", "E:", "F:"] {
-        candidates.push(PathBuf::from(format!(r"{}\Riot Games\League of Legends\lockfile", drive)));
-        candidates.push(PathBuf::from(format!(r"{}\WeGameApps\英雄联盟\LeagueClient\lockfile", drive)));
-        candidates.push(PathBuf::from(format!(r"{}\Program Files\腾讯游戏\英雄联盟\LeagueClient\lockfile", drive)));
-        candidates.push(PathBuf::from(format!(r"{}\腾讯游戏\英雄联盟\LeagueClient\lockfile", drive)));
+        candidates.push(PathBuf::from(format!(
+            r"{}\Riot Games\League of Legends\lockfile",
+            drive
+        )));
+        candidates.push(PathBuf::from(format!(
+            r"{}\WeGameApps\英雄联盟\LeagueClient\lockfile",
+            drive
+        )));
+        candidates.push(PathBuf::from(format!(
+            r"{}\Program Files\腾讯游戏\英雄联盟\LeagueClient\lockfile",
+            drive
+        )));
+        candidates.push(PathBuf::from(format!(
+            r"{}\腾讯游戏\英雄联盟\LeagueClient\lockfile",
+            drive
+        )));
     }
+
+    let mut seen = HashSet::new();
     for path in candidates {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
         if path.is_file() {
-            if let Some(parsed) = read_lockfile(&path) {
-                return Some(parsed);
+            if let Some((pid, port, token)) = read_lockfile(&path) {
+                if is_pid_alive_for_process(pid, "leagueclient") {
+                    return Some((pid, port, token));
+                }
             }
         }
     }
@@ -139,9 +210,10 @@ async fn resolve_region_and_platform(
     client: &Client,
     port: u16,
     token: &str,
-) -> (String, String) {
+) -> (String, String, bool) {
     let mut region = String::new();
     let mut platform_id = String::new();
+    let mut reachable = false;
 
     if let Ok(resp) = client
         .get(format!("https://127.0.0.1:{}/riotclient/region-locale", port))
@@ -149,6 +221,7 @@ async fn resolve_region_and_platform(
         .send()
         .await
     {
+        reachable = true;
         if let Ok(val) = resp.json::<serde_json::Value>().await {
             if let Some(r) = val.get("region").and_then(|v| v.as_str()) {
                 region = r.to_string();
@@ -157,11 +230,15 @@ async fn resolve_region_and_platform(
     }
 
     if let Ok(resp) = client
-        .get(format!("https://127.0.0.1:{}/lol-rso-auth/v1/authorization", port))
+        .get(format!(
+            "https://127.0.0.1:{}/lol-rso-auth/v1/authorization",
+            port
+        ))
         .basic_auth("riot", Some(token))
         .send()
         .await
     {
+        reachable = true;
         if let Ok(val) = resp.json::<serde_json::Value>().await {
             if let Some(p) = val
                 .get("currentPlatformId")
@@ -183,6 +260,7 @@ async fn resolve_region_and_platform(
             .send()
             .await
         {
+            reachable = true;
             if let Ok(val) = resp.json::<serde_json::Value>().await {
                 if let Some(p) = val.get("platformId").and_then(|v| v.as_str()) {
                     platform_id = p.to_string();
@@ -191,36 +269,59 @@ async fn resolve_region_and_platform(
         }
     }
 
-    (region, platform_id)
+    (region, platform_id, reachable)
 }
 
-#[tauri::command]
-pub async fn get_lcu_auth(clients: State<'_, HttpClients>) -> Result<LcuAuth, String> {
+struct UxCmdlineAuth {
+    port: u16,
+    token: String,
+    pid: u32,
+    region: String,
+    rso_platform_id: String,
+    rc_port: u16,
+    rc_token: String,
+}
+
+/// Two-stage lightweight process inspection:
+/// 1. Refresh ONLY process names & PIDs (`ProcessRefreshKind::new()`, zero `OpenProcess` on
+///    unrelated processes).
+/// 2. Only if a `LeagueClient*` PID exists, refresh `cmd` and `exe` for those 1-2 target PIDs.
+fn scan_league_client_processes() -> (Option<UxCmdlineAuth>, Option<PathBuf>) {
     let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessRefreshKind::new()
-            .with_cmd(UpdateKind::Always)
-            .with_exe(UpdateKind::Always),
-    );
+    sys.refresh_processes_specifics(ProcessRefreshKind::new());
+
+    let mut ux_pids: Vec<Pid> = Vec::new();
+    let mut other_lol_pids: Vec<Pid> = Vec::new();
+    for (&pid, proc_) in sys.processes() {
+        let name_lower = proc_.name().to_lowercase();
+        if name_lower.contains("leagueclientux") {
+            ux_pids.push(pid);
+        } else if name_lower.contains("leagueclient") {
+            other_lol_pids.push(pid);
+        }
+    }
+
+    if ux_pids.is_empty() && other_lol_pids.is_empty() {
+        return (None, None);
+    }
+
+    let detail_kind = ProcessRefreshKind::new()
+        .with_cmd(UpdateKind::Always)
+        .with_exe(UpdateKind::Always);
 
     let mut fallback_exe_dir: Option<PathBuf> = None;
 
-    for (pid, process) in sys.processes() {
-        let name_lower = process.name().to_lowercase();
-        if !name_lower.contains("leagueclientux") && !name_lower.contains("leagueclient") {
+    for pid in ux_pids {
+        if !sys.refresh_process_specifics(pid, detail_kind) {
             continue;
         }
-
+        let Some(process) = sys.process(pid) else {
+            continue;
+        };
         if fallback_exe_dir.is_none() {
-            if let Some(exe) = process.exe() {
-                if let Some(parent) = exe.parent() {
-                    fallback_exe_dir = Some(parent.to_path_buf());
-                }
+            if let Some(parent) = process.exe().and_then(|p| p.parent()) {
+                fallback_exe_dir = Some(parent.to_path_buf());
             }
-        }
-
-        if !name_lower.contains("leagueclientux") {
-            continue;
         }
 
         let cmd = process.cmd();
@@ -248,41 +349,161 @@ pub async fn get_lcu_auth(clients: State<'_, HttpClients>) -> Result<LcuAuth, St
         }
 
         if port != 0 && !token.is_empty() {
-            if rc_port == 0 || rc_token.is_empty() {
-                if let Some((rp, rt)) = try_read_riot_client_lockfile() {
-                    rc_port = rp;
-                    rc_token = rt;
+            return (
+                Some(UxCmdlineAuth {
+                    port,
+                    token,
+                    pid: pid.as_u32(),
+                    region,
+                    rso_platform_id,
+                    rc_port,
+                    rc_token,
+                }),
+                fallback_exe_dir,
+            );
+        }
+    }
+
+    if fallback_exe_dir.is_none() {
+        for pid in other_lol_pids {
+            if sys.refresh_process_specifics(pid, ProcessRefreshKind::new().with_exe(UpdateKind::Always)) {
+                if let Some(parent) = sys
+                    .process(pid)
+                    .and_then(|p| p.exe())
+                    .and_then(|exe| exe.parent())
+                {
+                    fallback_exe_dir = Some(parent.to_path_buf());
+                    break;
                 }
             }
+        }
+    }
+
+    (None, fallback_exe_dir)
+}
+
+#[tauri::command]
+pub async fn get_lcu_auth(clients: State<'_, HttpClients>) -> Result<LcuAuth, String> {
+    // Tier 1 (Fast-path): Check known/registry `lockfile` paths and verify the lockfile PID
+    // is alive via targeted single-PID inspection before enumerating any system processes.
+    let fast_lockfile = tokio::task::spawn_blocking(|| {
+        let lcu = try_find_live_lcu_lockfile(None);
+        let rc = lcu.as_ref().and_then(|_| try_read_riot_client_lockfile());
+        (lcu, rc)
+    })
+    .await
+    .map_err(|e| format!("LCU 快速探测任务失败: {}", e))?;
+
+    if let (Some((pid, port, token)), rc_opt) = fast_lockfile {
+        let (mut rc_port, mut rc_token) = rc_opt.unwrap_or((0, String::new()));
+        let (mut region, mut rso_platform_id, reachable) =
+            resolve_region_and_platform(&clients.local, port, &token).await;
+
+        let mut ux_confirmed = false;
+        // Supplement missing RC / region fields from `LeagueClientUx` cmdline if needed
+        // (e.g. Tencent WeGame where Riot Client lockfile may not exist).
+        if !reachable
+            || rc_port == 0
+            || rc_token.is_empty()
+            || region.is_empty()
+            || rso_platform_id.is_empty()
+        {
+            if let Ok((Some(ux), _)) =
+                tokio::task::spawn_blocking(scan_league_client_processes).await
+            {
+                ux_confirmed = true;
+                if rc_port == 0 || rc_token.is_empty() {
+                    rc_port = ux.rc_port;
+                    rc_token = ux.rc_token;
+                }
+                if region.is_empty() {
+                    region = ux.region;
+                }
+                if rso_platform_id.is_empty() {
+                    rso_platform_id = ux.rso_platform_id;
+                }
+            }
+        }
+
+        if reachable || ux_confirmed {
             return Ok(LcuAuth {
                 port,
                 token,
-                pid: pid.as_u32(),
+                pid,
                 region,
                 rso_platform_id,
                 rc_port,
                 rc_token,
-                source: "process_cmdline".to_string(),
+                source: "lockfile_fast_path".to_string(),
             });
         }
     }
 
-    // ACE / non-admin / restricted-cmdline fallback: inspect lockfile directly and
-    // query LCU locally for region & rso_platform_id.
-    if let Some((pid, port, token)) = try_find_lcu_lockfile(fallback_exe_dir.as_deref()) {
-        let (rc_port, rc_token) = try_read_riot_client_lockfile().unwrap_or((0, String::new()));
-        let (region, rso_platform_id) =
-            resolve_region_and_platform(&clients.local, port, &token).await;
+    // Tier 2: Lightweight process-name scan + targeted single-PID cmdline inspection for
+    // custom install paths or non-standard lockfile directories.
+    let (ux_opt, fallback_exe_dir, rc_opt) = tokio::task::spawn_blocking(|| {
+        let (ux, dir) = scan_league_client_processes();
+        let rc = if ux.is_some() || dir.is_some() {
+            try_read_riot_client_lockfile()
+        } else {
+            None
+        };
+        (ux, dir, rc)
+    })
+    .await
+    .map_err(|e| format!("LCU 进程扫描任务失败: {}", e))?;
+
+    if let Some(mut ux) = ux_opt {
+        if ux.rc_port == 0 || ux.rc_token.is_empty() {
+            if let Some((rp, rt)) = rc_opt {
+                ux.rc_port = rp;
+                ux.rc_token = rt;
+            }
+        }
+        if ux.region.is_empty() || ux.rso_platform_id.is_empty() {
+            let (region, platform_id, _) =
+                resolve_region_and_platform(&clients.local, ux.port, &ux.token).await;
+            if ux.region.is_empty() {
+                ux.region = region;
+            }
+            if ux.rso_platform_id.is_empty() {
+                ux.rso_platform_id = platform_id;
+            }
+        }
         return Ok(LcuAuth {
-            port,
-            token,
-            pid,
-            region,
-            rso_platform_id,
-            rc_port,
-            rc_token,
-            source: "lockfile_fallback".to_string(),
+            port: ux.port,
+            token: ux.token,
+            pid: ux.pid,
+            region: ux.region,
+            rso_platform_id: ux.rso_platform_id,
+            rc_port: ux.rc_port,
+            rc_token: ux.rc_token,
+            source: "process_cmdline".to_string(),
         });
+    }
+
+    // Tier 3 (ACE / restricted-cmdline fallback): Inspect lockfile next to discovered LoL exe dir.
+    if let Some(dir) = fallback_exe_dir {
+        let fallback_lockfile =
+            tokio::task::spawn_blocking(move || try_find_live_lcu_lockfile(Some(&dir)))
+                .await
+                .map_err(|e| format!("LCU 回退探测任务失败: {}", e))?;
+
+        if let Some((pid, port, token)) = fallback_lockfile {
+            let (rc_port, rc_token) = rc_opt.unwrap_or((0, String::new()));
+            let (region, rso_platform_id, _) =
+                resolve_region_and_platform(&clients.local, port, &token).await;
+            return Ok(LcuAuth {
+                port,
+                token,
+                pid,
+                region,
+                rso_platform_id,
+                rc_port,
+                rc_token,
+                source: "lockfile_fallback".to_string(),
+            });
+        }
     }
 
     Err("League Client is not running".to_string())

@@ -1,728 +1,1439 @@
 <!-- src/views/PluginEditor.vue -->
 <template>
-  <div class="h-full flex flex-col relative bg-white dark:bg-[#141414] rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden" @click="activeDropdown = null">
-    
-    <!-- 全局 Toast 消息提示 -->
+  <div
+    class="h-full flex flex-col relative ui-card overflow-hidden"
+    @click="activeDropdown = null"
+  >
+    <!-- Ligne Claire Crisp Ink Toast -->
     <transition name="toast-fade">
-      <div v-if="toast.show" 
-           class="fixed top-6 left-1/2 z-100 px-5 py-3 rounded-full shadow-xl shadow-black/10 backdrop-blur-md flex items-center gap-2 text-sm font-bold border"
-           style="transform: translateX(-50%);"
-           :class="toast.type === 'success' ? 'bg-emerald-500/90 text-white border-emerald-400' : 'bg-red-500/90 text-white border-red-400'">
-        <CheckCircle2 v-if="toast.type === 'success'" class="w-4 h-4" />
-        <AlertCircle v-else class="w-4 h-4" />
-        {{ toast.message }}
+      <div
+        v-if="toast.show"
+        class="fixed top-6 left-1/2 z-100 px-5 py-2.5 rounded-lg border-2 border-lc-ink lc-shadow flex items-center gap-2 text-xs font-extrabold"
+        style="transform: translateX(-50%);"
+        :class="toast.type === 'success' ? 'bg-lc-sage text-lc-sage-ink' : 'bg-lc-vermilion text-lc-vermilion-ink'"
+      >
+        <CheckCircle2 v-if="toast.type === 'success'" class="w-4 h-4 shrink-0" />
+        <AlertCircle v-else class="w-4 h-4 shrink-0" />
+        <span>{{ toast.message }}</span>
       </div>
     </transition>
 
-    <!-- 顶部状态栏 -->
-    <header class="shrink-0 h-16 flex items-center justify-between px-6 border-b border-gray-200 dark:border-gray-800 bg-gray-50/80 dark:bg-[#1a1a1a]/80 backdrop-blur-md z-10">
-      <div class="flex items-center gap-4">
-        <button @click="goBack" class="p-2 rounded-xl text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors">
-          <ArrowLeft class="w-5 h-5" />
+    <!-- Studio Top Header Bar (Zero Backdrop Blur) -->
+    <header class="shrink-0 min-h-16 py-2.5 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 border-b-2 border-lc-ink bg-lc-surface-alt z-10">
+      <div class="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          @click="goBack"
+          class="ui-btn-icon w-9 h-9 shrink-0"
+          title="返回创意工坊"
+        >
+          <ArrowLeft class="w-4 h-4" />
         </button>
-        <div class="h-6 w-px bg-gray-300 dark:bg-gray-700"></div>
-        <div class="flex items-center gap-2">
-          <PencilRuler class="w-5 h-5 text-indigo-500" />
-          <h2 class="text-lg font-bold text-gray-800 dark:text-gray-100">
-            {{ isEditing ? '编辑图表参数' : '创建新图表' }}
+
+        <div class="h-7 w-0.5 bg-lc-ink-subtle shrink-0"></div>
+
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="lc-kicker text-lc-plum">PL.04B // BLUEPRINT ENGINE</span>
+            <span v-if="cloneWarning" class="lc-badge lc-badge-ochre flex items-center gap-1">
+              <AlertCircle class="w-3 h-3" />
+              <span>已自动创建可编辑副本</span>
+            </span>
+          </div>
+          <h2 class="text-base sm:text-lg font-black text-lc-text flex items-center gap-2 truncate mt-0.5">
+            <PencilRuler class="w-4 h-4 text-lc-cobalt shrink-0" />
+            <span class="truncate">{{ isEditing ? '编辑图表参数' : '创建新图表' }}</span>
           </h2>
-          <span v-if="cloneWarning" class="ml-2 px-2.5 py-1 rounded-md bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400 text-xs font-bold border border-amber-200 dark:border-amber-500/30 flex items-center gap-1">
-            <AlertCircle class="w-3 h-3" />
-            已自动创建可编辑副本
-          </span>
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
-        <button @click="exportJson" class="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-700 bg-white border border-gray-200 shadow-sm hover:bg-gray-50 dark:bg-[#1f1f1f] dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800 transition-all flex items-center gap-2">
-          <Download class="w-4 h-4" />
-          导出为 JSON 文件
+      <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap shrink-0">
+        <button
+          type="button"
+          @click="showPreviewPane = !showPreviewPane"
+          class="ui-btn text-xs py-2 px-3"
+          :class="showPreviewPane ? 'ui-btn-ochre' : ''"
+        >
+          <Eye class="w-4 h-4" />
+          <span>{{ showPreviewPane ? '隐藏预览栏' : '实时预览 / JSON' }}</span>
         </button>
-        <button @click="savePlugin" class="px-6 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 shadow-md shadow-indigo-500/20 transition-all flex items-center gap-2">
+        <button
+          type="button"
+          @click="exportJson"
+          class="ui-btn text-xs py-2 px-3.5"
+        >
+          <Download class="w-4 h-4 text-lc-cobalt" />
+          <span class="hidden sm:inline">导出为 JSON 文件</span>
+          <span class="sm:hidden">导出</span>
+        </button>
+        <button
+          type="button"
+          @click="savePlugin"
+          class="ui-btn ui-btn-primary text-xs py-2 px-4"
+        >
           <Save class="w-4 h-4" />
-          保存到我的工坊
+          <span>保存到我的工坊</span>
         </button>
       </div>
     </header>
 
-    <!-- 主体内容：左侧步骤导航 + 右侧卡片流 -->
-    <div class="flex-1 flex overflow-hidden bg-gray-50/50 dark:bg-[#111111]">
-      
-      <!-- 左侧锚点导航 -->
-      <aside class="w-64 shrink-0 border-r border-gray-200 dark:border-gray-800 bg-white/50 dark:bg-[#141414]/50 p-6 flex flex-col gap-2 overflow-y-auto ui-scrollbar">
-        <div class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-4 px-2">图表配置向导</div>
-        <button v-for="(section, idx) in sections" :key="idx" 
-          @click="scrollToSection(idx)"
-          class="flex flex-col items-start px-4 py-3.5 rounded-xl transition-all text-left outline-none relative overflow-hidden"
-          :class="currentSection === idx ? 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/20' : 'hover:bg-gray-100 dark:hover:bg-white/5 border-transparent'"
-          style="border-width: 1px;"
+    <!-- 2-Pane Workshop Drafting Body -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden bg-lc-canvas min-h-0">
+      <!-- PANE 1: Step Ribbon + Visual Form Editor -->
+      <div class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+        <!-- Compact Wrapped Step Anchor Ribbon (all 5 steps visible without clipping) -->
+        <nav class="shrink-0 px-3.5 py-2 bg-lc-surface border-b-2 border-lc-ink flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="(section, idx) in sections"
+            :key="idx"
+            type="button"
+            @click="scrollToSection(idx)"
+            class="shrink-0 px-2.5 py-1 rounded-md border-[1.5px] text-left transition-all cursor-pointer flex items-center gap-1.5"
+            :class="currentSection === idx
+              ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-ink lc-shadow-sm'
+              : 'bg-lc-surface-alt text-lc-muted border-lc-ink-subtle hover:border-lc-ink hover:text-lc-text'"
+          >
+            <span
+              class="text-[10px] font-black lc-tabular px-1 py-0.5 rounded-xs border leading-none"
+              :class="currentSection === idx
+                ? 'bg-lc-surface text-lc-text border-lc-ink'
+                : 'bg-lc-recessed text-lc-muted border-lc-ink-subtle'"
+            >
+              0{{ idx + 1 }}
+            </span>
+            <span class="text-[11px] font-extrabold whitespace-nowrap">{{ section.title }}</span>
+          </button>
+        </nav>
+
+        <!-- Scrollable Drafting Form Cards (container-query responsive) -->
+        <main
+          ref="scrollContainer"
+          class="@container flex-1 overflow-y-auto ui-scrollbar lc-paper-grid p-4 sm:p-5 scroll-smooth relative"
+          @scroll="handleScroll"
         >
-          <div v-if="currentSection === idx" class="absolute left-0 top-0 bottom-0 w-1 bg-indigo-500 rounded-r-full"></div>
-          <span class="text-[10px] font-extrabold tracking-widest mb-1" :class="currentSection === idx ? 'text-indigo-400' : 'text-gray-400 opacity-50'">步骤 {{ idx + 1 }}</span>
-          <span class="text-sm font-bold" :class="currentSection === idx ? 'text-indigo-700 dark:text-indigo-300' : 'text-gray-700 dark:text-gray-400'">{{ section.title }}</span>
-          <span class="text-xs mt-1" :class="currentSection === idx ? 'text-indigo-500/80 dark:text-indigo-400/80' : 'text-gray-400'">{{ section.subtitle }}</span>
-        </button>
-      </aside>
-
-      <!-- 右侧表单滚动区 -->
-      <main ref="scrollContainer" class="flex-1 overflow-y-auto ui-scrollbar p-8 scroll-smooth relative" @scroll="handleScroll">
-        <div class="max-w-4xl mx-auto space-y-8 pb-32" v-if="form">
-          
-          <!-- 步骤一：基础信息 -->
-          <section :ref="(el) => sectionRefs[0] = el as any" class="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-8 space-y-8 transition-all hover:shadow-md">
-            <div class="border-b border-gray-100 dark:border-gray-800 pb-4">
-              <h3 class="text-xl font-black text-gray-800 dark:text-white flex items-center gap-3">
-                <div class="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300">
-                  <FileBadge class="w-5 h-5"/>
+          <div class="max-w-4xl mx-auto space-y-6 pb-28" v-if="form">
+            <!-- 步骤一：基础身份信息 -->
+            <section :ref="(el) => sectionRefs[0] = el as any" class="ui-card overflow-hidden">
+              <div class="lc-panel-header">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-md bg-lc-cobalt-soft text-lc-cobalt border-2 border-lc-ink flex items-center justify-center shrink-0">
+                    <FileBadge class="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div class="lc-kicker text-lc-cobalt">STEP 01 // MANIFEST IDENTITY</div>
+                    <h3 class="text-base font-black text-lc-text">步骤一：基础身份信息</h3>
+                  </div>
                 </div>
-                步骤一：基础身份信息
-              </h3>
-            </div>
-
-            <div class="grid grid-cols-2 gap-8">
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">唯一标识符 <span class="text-red-500">*</span></label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：作为引擎识别图表和存储配置文件的唯一键名。<br>
-                  规则：必须全小写字母与下划线，不可重复。
-                </div>
-                <input v-model="form.manifest.id" type="text" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm" placeholder="例如: kda_radar_chart" />
+                <span class="lc-badge lc-badge-cobalt">MANIFEST</span>
               </div>
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">图表展示标题 <span class="text-red-500">*</span></label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：实际渲染在界面上的图表顶部大标题。<br>
-                  规则：简明扼要说明作用，如“多维能力雷达图”。
-                </div>
-                <input v-model="form.manifest.name" type="text" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm" placeholder="例如: 灵活排位综合能力" />
-              </div>
-            </div>
 
-            <div class="space-y-2">
-              <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">详情描述</label>
-              <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-2 leading-relaxed">
-                作用：描述该图表具体作用和统计维度的文字说明，将在创意工坊中向其他用户展示。
-              </div>
-              <textarea v-model="form.manifest.description" rows="2" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm resize-none" placeholder="描述该图表的统计维度和作用..."></textarea>
-            </div>
-
-            <div class="grid grid-cols-2 gap-8">
-               <div class="flex flex-col justify-end">
-                 <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">版本号与创作者</label>
-                 <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                   作用：声明图表版本与创作者归属。
-                 </div>
-                 <div class="flex gap-2">
-                   <input v-model="form.manifest.version" type="text" class="w-24 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm" placeholder="1.0.0" />
-                   <input v-model="form.manifest.author" type="text" class="flex-1 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm" placeholder="填写创作者昵称 (选填)" />
-                 </div>
-               </div>
-               
-               <div class="flex flex-col justify-end">
-                 <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">图表标签</label>
-                 <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                   作用：用于分类和检索。输入文本后按 <strong class="text-indigo-500">回车键</strong> 添加。
-                 </div>
-                 <div class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-2 py-1.5 flex flex-wrap gap-1.5 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500/30 focus-within:border-indigo-500 transition-all">
-                    <span v-for="(tag, tIdx) in form.manifest.tags" :key="tIdx" class="bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 border border-gray-200 dark:border-gray-700">
-                      {{ tag }}
-                      <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer" @click="form.manifest.tags.splice(tIdx, 1)" />
-                    </span>
-                    <input v-model="tagInput" @keydown.enter.prevent="addTag" type="text" class="flex-1 min-w-30 bg-transparent outline-none px-2 py-1 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400" placeholder="输入并回车..." />
-                 </div>
-               </div>
-            </div>
-          </section>
-
-          <!-- 步骤二：界面布局 -->
-          <section :ref="(el) => sectionRefs[1] = el as any" class="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-8 space-y-8 transition-all hover:shadow-md">
-            <div class="border-b border-gray-100 dark:border-gray-800 pb-4">
-              <h3 class="text-xl font-black text-gray-800 dark:text-white flex items-center gap-3">
-                <div class="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300">
-                  <LayoutTemplate class="w-5 h-5"/>
-                </div>
-                步骤二：前端界面布局
-              </h3>
-            </div>
-
-            <div class="grid grid-cols-2 gap-8">
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">网格跨度控制宽度 <span class="text-red-500">*</span></label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：控制图表在看板中的横向长短。<br>
-                  提示：占据 1 列适合雷达图、饼图、数值卡片；占据 2 列适合中型折线图、散点图；占据 4 列适合长趋势折线图。
-                </div>
-                <select v-model="form.layout.grid" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                  <option value="col-span-1">占据 1 列 (紧凑型)</option>
-                  <option value="col-span-2">占据 2 列 (中型尺寸)</option>
-                  <option value="col-span-3">占据 3 列 (宽屏尺寸)</option>
-                  <option value="col-span-4">占据 4 列 (占满整行)</option>
-                </select>
-              </div>
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">允许挂载的页面场景 <span class="text-red-500">*</span></label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4 leading-relaxed">
-                  作用：决定图表展示在个人总览（单人数据）还是多人对比（多玩家横向对比）中。
-                </div>
-                <div class="flex gap-6 pb-2.5">
-                  <label class="flex items-center gap-2.5 cursor-pointer group">
-                    <div class="relative flex items-center justify-center">
-                      <input type="checkbox" v-model="form.layout.mount" value="dashboard" class="peer sr-only">
-                      <div class="w-5 h-5 border-2 border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-[#1f1f1f] peer-checked:bg-indigo-500 peer-checked:border-indigo-500 transition-colors"></div>
-                      <Check class="w-3.5 h-3.5 text-white absolute opacity-0 peer-checked:opacity-100" />
+              <div class="p-5 sm:p-6 space-y-6">
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5">
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">
+                      唯一标识符 <span class="text-lc-vermilion">*</span>
+                    </label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                      作为引擎识别图表和存储配置文件的唯一键名；建议使用全小写字母与下划线。
                     </div>
-                    <span class="text-sm font-medium text-gray-700 dark:text-gray-300 transition-colors">单人战绩看板</span>
+                    <input
+                      v-model="form.manifest.id"
+                      type="text"
+                      class="ui-input lc-tabular"
+                      placeholder="例如: kda_radar_chart"
+                    />
+                  </div>
+
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">
+                      图表展示标题 <span class="text-lc-vermilion">*</span>
+                    </label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                      实际渲染在看板顶部的图表标题，简明扼要说明统计维度。
+                    </div>
+                    <input
+                      v-model="form.manifest.name"
+                      type="text"
+                      class="ui-input"
+                      placeholder="例如: 灵活排位综合能力"
+                    />
+                  </div>
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-extrabold text-lc-text">详情描述</label>
+                  <div class="text-[11px] text-lc-muted mb-2 leading-relaxed">
+                    描述该图表具体作用和统计维度的文字说明，将在创意工坊中向其他用户展示。
+                  </div>
+                  <textarea
+                    v-model="form.manifest.description"
+                    rows="2"
+                    class="ui-input resize-none"
+                    placeholder="描述该图表的统计维度和作用..."
+                  ></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5">
+                  <div class="flex flex-col justify-end min-w-0">
+                    <label class="block text-xs font-extrabold text-lc-text">版本号与创作者</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">声明图表版本与创作者归属。</div>
+                    <div class="flex gap-2 min-w-0">
+                      <input
+                        v-model="form.manifest.version"
+                        type="text"
+                        class="ui-input w-20 shrink-0 lc-tabular"
+                        placeholder="1.0.0"
+                      />
+                      <input
+                        v-model="form.manifest.author"
+                        type="text"
+                        class="ui-input min-w-0 flex-1"
+                        placeholder="填写创作者昵称 (选填)"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col justify-end min-w-0">
+                    <label class="block text-xs font-extrabold text-lc-text">图表标签</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">
+                      用于分类和检索。输入文本后按 <strong class="text-lc-cobalt">回车键</strong> 添加。
+                    </div>
+                    <div class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-2 py-1.5 flex flex-wrap gap-1.5 lc-shadow-sm focus-within:border-lc-cobalt">
+                      <span
+                        v-for="(tag, tIdx) in form.manifest.tags"
+                        :key="tIdx"
+                        class="lc-badge lc-badge-plum flex items-center gap-1"
+                      >
+                        <span>{{ tag }}</span>
+                        <X
+                          class="w-3 h-3 hover:text-lc-vermilion cursor-pointer"
+                          @click="form.manifest.tags.splice(tIdx, 1)"
+                        />
+                      </span>
+                      <input
+                        v-model="tagInput"
+                        @keydown.enter.prevent="addTag"
+                        type="text"
+                        class="flex-1 min-w-28 bg-transparent outline-none px-1.5 py-0.5 text-xs font-medium text-lc-text placeholder-lc-muted"
+                        placeholder="输入并回车..."
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 步骤二：前端界面布局 -->
+            <section :ref="(el) => sectionRefs[1] = el as any" class="ui-card overflow-hidden">
+              <div class="lc-panel-header">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-md bg-lc-ochre-soft text-lc-ochre border-2 border-lc-ink flex items-center justify-center shrink-0">
+                    <LayoutTemplate class="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div class="lc-kicker text-lc-ochre">STEP 02 // GRID &amp; MOUNT TARGETS</div>
+                    <h3 class="text-base font-black text-lc-text">步骤二：前端界面布局</h3>
+                  </div>
+                </div>
+                <span class="lc-badge lc-badge-ochre lc-tabular">{{ form.layout.grid }}</span>
+              </div>
+
+              <div class="p-5 sm:p-6 grid grid-cols-1 @xl:grid-cols-2 gap-5">
+                <div class="flex flex-col justify-end">
+                  <label class="block text-xs font-extrabold text-lc-text">
+                    网格跨度控制宽度 <span class="text-lc-vermilion">*</span>
                   </label>
-                  <label class="flex items-center gap-2.5 cursor-pointer group">
-                    <div class="relative flex items-center justify-center">
-                      <input type="checkbox" v-model="form.layout.mount" value="compare" class="peer sr-only">
-                      <div class="w-5 h-5 border-2 border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-[#1f1f1f] peer-checked:bg-indigo-500 peer-checked:border-indigo-500 transition-colors"></div>
-                      <Check class="w-3.5 h-3.5 text-white absolute opacity-0 peer-checked:opacity-100" />
-                    </div>
-                    <span class="text-sm font-medium text-gray-700 dark:text-gray-300 transition-colors">多玩家对比中心</span>
+                  <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                    1 列适合雷达/饼图/数值卡；2 列适合折线/散点图；4 列适合长趋势全宽面板。
+                  </div>
+                  <select v-model="form.layout.grid" class="ui-select">
+                    <option value="col-span-1">占据 1 列 (紧凑型)</option>
+                    <option value="col-span-2">占据 2 列 (中型尺寸)</option>
+                    <option value="col-span-3">占据 3 列 (宽屏尺寸)</option>
+                    <option value="col-span-4">占据 4 列 (占满整行)</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col justify-end">
+                  <label class="block text-xs font-extrabold text-lc-text">
+                    允许挂载的页面场景 <span class="text-lc-vermilion">*</span>
                   </label>
-                </div>
-              </div>
-            </div>
-          </section>
+                  <div class="text-[11px] text-lc-muted mt-1 mb-3 leading-relaxed">
+                    决定图表展示在个人总览（单人数据）还是多人对比中心中。
+                  </div>
+                  <div class="flex flex-wrap gap-3">
+                    <label
+                      class="flex items-center gap-2.5 px-3.5 py-2 rounded-lg border-2 cursor-pointer transition-all"
+                      :class="form.layout.mount.includes('dashboard')
+                        ? 'border-lc-ink bg-lc-cobalt-soft text-lc-text lc-shadow-sm'
+                        : 'border-lc-ink-subtle bg-lc-surface-alt text-lc-muted'"
+                    >
+                      <input type="checkbox" v-model="form.layout.mount" value="dashboard" class="peer sr-only" />
+                      <span
+                        class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                        :class="form.layout.mount.includes('dashboard') ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                      >
+                        <Check v-if="form.layout.mount.includes('dashboard')" class="w-3 h-3" />
+                      </span>
+                      <span class="text-xs font-extrabold">单人战绩看板</span>
+                    </label>
 
-          <!-- 步骤三：数据筛选 -->
-          <section :ref="(el) => sectionRefs[2] = el as any" class="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-8 space-y-8 transition-all hover:shadow-md">
-            <div class="border-b border-gray-100 dark:border-gray-800 pb-4">
-              <h3 class="text-xl font-black text-gray-800 dark:text-white flex items-center gap-3">
-                <div class="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300">
-                  <Filter class="w-5 h-5"/>
-                </div>
-                步骤三：数据提取范围
-              </h3>
-            </div>
-            
-            <div class="space-y-3">
-              <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">底层数据实体基准 <span class="text-red-500">*</span></label>
-              <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                作用：决定数据统计的维度是“整局对局”、“独立的装备”还是“强化符文”。<br>
-                <strong class="text-amber-600">注意：切换实体基准会自动清除下方不兼容的特殊过滤器。</strong>
-              </div>
-              <div class="grid grid-cols-3 gap-4">
-                <div @click="form.dataQuery.entity = 'match_games'" class="cursor-pointer p-5 rounded-2xl border-2 transition-all" :class="form.dataQuery.entity === 'match_games' ? 'border-indigo-500 bg-indigo-50/30 dark:bg-indigo-500/10' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-800'">
-                  <div class="font-black text-base text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                    <Check class="w-4 h-4 text-indigo-500" v-if="form.dataQuery.entity === 'match_games'" />
-                    <span v-else class="w-4 h-4 rounded-full border-2 border-gray-300 dark:border-gray-600 inline-block"></span>
-                    整局游戏维度
+                    <label
+                      class="flex items-center gap-2.5 px-3.5 py-2 rounded-lg border-2 cursor-pointer transition-all"
+                      :class="form.layout.mount.includes('compare')
+                        ? 'border-lc-ink bg-lc-cobalt-soft text-lc-text lc-shadow-sm'
+                        : 'border-lc-ink-subtle bg-lc-surface-alt text-lc-muted'"
+                    >
+                      <input type="checkbox" v-model="form.layout.mount" value="compare" class="peer sr-only" />
+                      <span
+                        class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                        :class="form.layout.mount.includes('compare') ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                      >
+                        <Check v-if="form.layout.mount.includes('compare')" class="w-3 h-3" />
+                      </span>
+                      <span class="text-xs font-extrabold">多玩家对比中心</span>
+                    </label>
                   </div>
-                  <div class="text-xs text-gray-500 dark:text-gray-400 mt-2 leading-relaxed ml-6">绝大多数图表必须选此项。可获取击杀、伤害、视野等全局属性。</div>
-                </div>
-                <div @click="form.dataQuery.entity = 'match_items'" class="cursor-pointer p-5 rounded-2xl border-2 transition-all" :class="form.dataQuery.entity === 'match_items' ? 'border-indigo-500 bg-indigo-50/30 dark:bg-indigo-500/10' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-800'">
-                  <div class="font-black text-base text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                    <Check class="w-4 h-4 text-indigo-500" v-if="form.dataQuery.entity === 'match_items'" />
-                    <span v-else class="w-4 h-4 rounded-full border-2 border-gray-300 dark:border-gray-600 inline-block"></span>
-                    独立装备维度
-                  </div>
-                  <div class="text-xs text-gray-500 dark:text-gray-400 mt-2 leading-relaxed ml-6">引擎会自动将玩家每局购买的 7 件装备拆分为独立记录，专用于制作装备相关的统计图表。</div>
-                </div>
-                <div @click="form.dataQuery.entity = 'match_augments'" class="cursor-pointer p-5 rounded-2xl border-2 transition-all" :class="form.dataQuery.entity === 'match_augments' ? 'border-indigo-500 bg-indigo-50/30 dark:bg-indigo-500/10' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-800'">
-                  <div class="font-black text-base text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                    <Check class="w-4 h-4 text-indigo-500" v-if="form.dataQuery.entity === 'match_augments'" />
-                    <span v-else class="w-4 h-4 rounded-full border-2 border-gray-300 dark:border-gray-600 inline-block"></span>
-                    独立强化符文维度
-                  </div>
-                  <div class="text-xs text-gray-500 dark:text-gray-400 mt-2 leading-relaxed ml-6">引擎会自动将玩家获取的最多 6 个强化符文解包提取，专用于制作大乱斗/竞技场的符文胜率等图表。</div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            <div class="grid grid-cols-2 gap-8 pt-4">
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">追溯历史场次最大限制</label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：向过去追溯的对局样本量。<br>
-                  提示：留空代表统计所有历史，强烈建议填写该项（如填入 20 或 50）以保证计算性能。
-                </div>
-                <input v-model.number="form.dataQuery.filters.limit" type="number" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="例如: 20" />
-              </div>
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">结果强制约束</label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：比赛胜负过滤，强制要求只捞取获胜的局或失败的局的数据。
-                </div>
-                <select v-model="form.dataQuery.filters.matchResult" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                  <option value="all">不限制（分析所有对局）</option>
-                  <option value="win">仅分析胜利的对局</option>
-                  <option value="loss">仅分析失败的对局</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- 多选过滤组 -->
-            <div class="space-y-6 pt-4 border-t border-gray-100 dark:border-gray-800">
-              <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">多维度数据源过滤条件组</label>
-              <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4 leading-relaxed">
-                作用：精细框定统计范围。例如制作“排位表现图”，就只限制“单双排”和“灵活排位”。<br>
-                **重要规则：如果某项不添加任何条件标签，则引擎视为“不限制该条件”（默认全包）。**
-              </div>
-              
-              <!-- 游戏模式筛选 -->
-              <div class="relative" @click.stop>
-                <div class="flex items-center gap-2 mb-2">
-                  <span class="w-1.5 h-4 bg-gray-300 dark:bg-gray-600 rounded-full"></span>
-                  <label class="block text-xs font-bold text-gray-600 dark:text-gray-300">约束游戏模式</label>
-                </div>
-                <div @click="toggleDropdown('queue')" class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex flex-wrap gap-2 items-center shadow-sm">
-                  <span v-for="q in getArrayVal(form.dataQuery.filters.queueId)" :key="q" class="bg-indigo-50 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300 px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 border border-indigo-100 dark:border-indigo-500/30">
-                    {{ dictionaries.queues[q] || '未知模式' }}
-                    <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer transition-colors" @click.stop="toggleArrayItem('queueId', q)" />
-                  </span>
-                  <span v-if="!getArrayVal(form.dataQuery.filters.queueId).length" class="text-gray-400 text-sm pl-1">未添加限制条件，代表通吃所有模式...</span>
-                </div>
-                <div v-if="activeDropdown === 'queue'" class="absolute z-50 w-full mt-2 bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl max-h-64 overflow-y-auto p-2 ui-scrollbar">
-                  <div v-for="(name, id) in dictionaries.queues" :key="id" @click="toggleArrayItem('queueId', Number(id))" class="px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex items-center gap-3 text-sm transition-colors">
-                    <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors" :class="getArrayVal(form.dataQuery.filters.queueId).includes(Number(id)) ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1f1f1f]'">
-                      <Check class="w-3.5 h-3.5" v-if="getArrayVal(form.dataQuery.filters.queueId).includes(Number(id))" />
-                    </div>
-                    <span class="text-gray-700 dark:text-gray-200 font-medium">{{ name }}</span>
+            <!-- 步骤三：数据提取范围 -->
+            <section :ref="(el) => sectionRefs[2] = el as any" class="ui-card overflow-hidden">
+              <div class="lc-panel-header">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-md bg-lc-sage-soft text-lc-sage border-2 border-lc-ink flex items-center justify-center shrink-0">
+                    <Filter class="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div class="lc-kicker text-lc-sage">STEP 03 // ENTITY &amp; FILTERS</div>
+                    <h3 class="text-base font-black text-lc-text">步骤三：数据提取范围</h3>
                   </div>
                 </div>
+                <span class="lc-badge lc-badge-sage lc-tabular">{{ form.dataQuery.entity }}</span>
               </div>
 
-              <!-- 分路位置筛选 -->
-              <div class="relative" @click.stop>
-                <div class="flex items-center gap-2 mb-2">
-                  <span class="w-1.5 h-4 bg-gray-300 dark:bg-gray-600 rounded-full"></span>
-                  <label class="block text-xs font-bold text-gray-600 dark:text-gray-300">约束游玩的分路</label>
-                </div>
-                <div @click="toggleDropdown('pos')" class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex flex-wrap gap-2 items-center shadow-sm">
-                  <span v-for="p in getArrayVal(form.dataQuery.filters.position)" :key="p" class="bg-indigo-50 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300 px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 border border-indigo-100 dark:border-indigo-500/30">
-                    {{ dictionaries.positions[p] || p }}
-                    <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer transition-colors" @click.stop="toggleArrayItem('position', p)" />
-                  </span>
-                  <span v-if="!getArrayVal(form.dataQuery.filters.position).length" class="text-gray-400 text-sm pl-1">未添加分路限制条件...</span>
-                </div>
-                <div v-if="activeDropdown === 'pos'" class="absolute z-50 w-full mt-2 bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-2 grid grid-cols-2 gap-2">
-                  <div v-for="(name, key) in dictionaries.positions" :key="key" @click="toggleArrayItem('position', String(key))" class="px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex items-center gap-3 text-sm transition-colors">
-                    <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors" :class="getArrayVal(form.dataQuery.filters.position).includes(String(key)) ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1f1f1f]'">
-                      <Check class="w-3.5 h-3.5" v-if="getArrayVal(form.dataQuery.filters.position).includes(String(key))" />
-                    </div>
-                    <span class="text-gray-700 dark:text-gray-200 font-medium">{{ name }}</span>
+              <div class="p-5 sm:p-6 space-y-6">
+                <div class="space-y-2.5">
+                  <label class="block text-xs font-extrabold text-lc-text">
+                    底层数据实体基准 <span class="text-lc-vermilion">*</span>
+                  </label>
+                  <div class="text-[11px] text-lc-muted leading-relaxed">
+                    决定数据统计的维度是“整局对局”、“独立装备”还是“强化符文”。
+                    <strong class="text-lc-ochre">切换实体基准会自动清除不兼容的专属过滤器。</strong>
                   </div>
-                </div>
-              </div>
 
-              <!-- 英雄筛选 -->
-              <div class="relative" @click.stop>
-                <div class="flex items-center gap-2 mb-2">
-                  <span class="w-1.5 h-4 bg-gray-300 dark:bg-gray-600 rounded-full"></span>
-                  <label class="block text-xs font-bold text-gray-600 dark:text-gray-300">约束使用的英雄</label>
-                </div>
-                <div @click="toggleDropdown('champ')" class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex flex-wrap gap-2 items-center shadow-sm">
-                  <span v-for="cid in getArrayVal(form.dataQuery.filters.championId)" :key="cid" class="bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200 pr-2 pl-1 py-1 rounded-md text-xs font-bold flex items-center gap-2 border border-gray-200 dark:border-gray-700">
-                    <img :src="getChampionData(cid)?.icon" class="w-5 h-5 rounded-sm object-cover" />
-                    {{ getChampionData(cid)?.name }}
-                    <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer ml-1 transition-colors" @click.stop="toggleArrayItem('championId', cid)" />
-                  </span>
-                  <span v-if="!getArrayVal(form.dataQuery.filters.championId).length" class="text-gray-400 text-sm pl-1">未限制具体英雄，点击搜索英雄...</span>
-                </div>
-                <div v-if="activeDropdown === 'champ'" class="absolute bottom-full mb-2 z-50 w-full bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-                  <div class="p-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-[#1f1f1f]">
-                    <input v-model="searchQueries.champ" type="text" class="w-full bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-colors" placeholder="输入搜索英雄..." autofocus />
-                  </div>
-                  <div class="max-h-64 overflow-y-auto p-2 ui-scrollbar grid grid-cols-2 gap-1">
-                    <div v-for="champ in filteredChampions" :key="champ.id" @click="toggleArrayItem('championId', champ.id)" class="px-3 py-2 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex items-center gap-3 text-sm transition-colors">
-                      <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors" :class="getArrayVal(form.dataQuery.filters.championId).includes(champ.id) ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1f1f1f]'">
-                        <Check class="w-3.5 h-3.5" v-if="getArrayVal(form.dataQuery.filters.championId).includes(champ.id)" />
+                  <div class="grid grid-cols-1 @2xl:grid-cols-3 gap-3">
+                    <div
+                      @click="form.dataQuery.entity = 'match_games'"
+                      class="cursor-pointer p-4 rounded-lg border-2 transition-all"
+                      :class="form.dataQuery.entity === 'match_games'
+                        ? 'border-lc-ink bg-lc-cobalt-soft lc-shadow-sm'
+                        : 'border-lc-ink-subtle bg-lc-surface-alt hover:border-lc-ink'"
+                    >
+                      <div class="font-black text-sm text-lc-text flex items-center gap-2">
+                        <span
+                          class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                          :class="form.dataQuery.entity === 'match_games' ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                        >
+                          <Check class="w-3 h-3" v-if="form.dataQuery.entity === 'match_games'" />
+                        </span>
+                        <span>整局游戏维度</span>
                       </div>
-                      <img :src="champ.icon" class="w-7 h-7 rounded-md border border-gray-200 dark:border-gray-700 object-cover" />
-                      <span class="text-gray-700 dark:text-gray-200 font-medium">{{ champ.name }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 独立装备筛选 (仅当 entity 为 match_items 时显示) -->
-              <div class="relative" v-if="form.dataQuery.entity === 'match_items'" @click.stop>
-                <div class="flex items-center gap-2 mb-2">
-                  <span class="w-1.5 h-4 bg-orange-400 dark:bg-orange-500 rounded-full"></span>
-                  <label class="block text-xs font-bold text-gray-600 dark:text-gray-300">约束包含的装备 (实体级过滤)</label>
-                </div>
-                <div @click="toggleDropdown('item')" class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex flex-wrap gap-2 items-center shadow-sm">
-                  <span v-for="iid in getArrayVal(form.dataQuery.filters.itemId)" :key="iid" class="bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200 pr-2 pl-1 py-1 rounded-md text-xs font-bold flex items-center gap-2 border border-gray-200 dark:border-gray-700">
-                    <img :src="getItemData(iid)?.icon" class="w-5 h-5 rounded-sm object-cover" />
-                    {{ getItemData(iid)?.name }}
-                    <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer ml-1 transition-colors" @click.stop="toggleArrayItem('itemId', iid)" />
-                  </span>
-                  <span v-if="!getArrayVal(form.dataQuery.filters.itemId).length" class="text-gray-400 text-sm pl-1">未限制具体装备，点击搜索装备...</span>
-                </div>
-                <div v-if="activeDropdown === 'item'" class="absolute bottom-full mb-2 z-50 w-full bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-                  <div class="p-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-[#1f1f1f]">
-                    <input v-model="searchQueries.item" type="text" class="w-full bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-colors" placeholder="输入搜索装备..." autofocus />
-                  </div>
-                  <div class="max-h-64 overflow-y-auto p-2 ui-scrollbar grid grid-cols-2 gap-1">
-                    <div v-for="item in filteredItems" :key="item.id" @click="toggleArrayItem('itemId', item.id)" class="px-3 py-2 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex items-center gap-3 text-sm transition-colors">
-                      <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors" :class="getArrayVal(form.dataQuery.filters.itemId).includes(item.id) ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1f1f1f]'">
-                        <Check class="w-3.5 h-3.5" v-if="getArrayVal(form.dataQuery.filters.itemId).includes(item.id)" />
+                      <div class="text-[11px] text-lc-muted mt-2 leading-relaxed">
+                        绝大多数图表选此项。可获取击杀、伤害、视野等全局对局指标。
                       </div>
-                      <img :src="item.icon" class="w-7 h-7 rounded-md border border-gray-200 dark:border-gray-700 object-cover" />
-                      <span class="text-gray-700 dark:text-gray-200 font-medium">{{ item.name }}</span>
                     </div>
-                  </div>
-                </div>
-              </div>
 
-              <!-- 独立强化符文筛选 (仅当 entity 为 match_augments 时显示) -->
-              <div class="relative" v-if="form.dataQuery.entity === 'match_augments'" @click.stop>
-                <div class="flex items-center gap-2 mb-2">
-                  <span class="w-1.5 h-4 bg-purple-400 dark:bg-purple-500 rounded-full"></span>
-                  <label class="block text-xs font-bold text-gray-600 dark:text-gray-300">约束包含的强化符文 (实体级过滤)</label>
-                </div>
-                <div @click="toggleDropdown('augment')" class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex flex-wrap gap-2 items-center shadow-sm">
-                  <span v-for="aid in getArrayVal(form.dataQuery.filters.augmentId)" :key="aid" class="bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200 pr-2 pl-1 py-1 rounded-md text-xs font-bold flex items-center gap-2 border border-gray-200 dark:border-gray-700">
-                    <img :src="getAugmentData(aid)?.icon" class="w-5 h-5 rounded-sm object-cover bg-black" />
-                    <span :class="getAugmentData(aid)?.tier === 3 ? 'text-transparent bg-clip-text bg-lineaar-to-r from-blue-500 to-pink-500' : ''">{{ getAugmentData(aid)?.name }}</span>
-                    <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer ml-1 transition-colors" @click.stop="toggleArrayItem('augmentId', aid)" />
-                  </span>
-                  <span v-if="!getArrayVal(form.dataQuery.filters.augmentId).length" class="text-gray-400 text-sm pl-1">未限制具体强化符文，点击搜索符文...</span>
-                </div>
-                <div v-if="activeDropdown === 'augment'" class="absolute bottom-full mb-2 z-50 w-full bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-                  <div class="p-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-[#1f1f1f]">
-                    <input v-model="searchQueries.augment" type="text" class="w-full bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-colors" placeholder="输入搜索强化符文..." autofocus />
-                  </div>
-                  <div class="max-h-64 overflow-y-auto p-2 ui-scrollbar grid grid-cols-2 gap-1">
-                    <div v-for="aug in filteredAugments" :key="aug.id" @click="toggleArrayItem('augmentId', aug.id)" class="px-3 py-2 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex items-center gap-3 text-sm transition-colors">
-                      <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors" :class="getArrayVal(form.dataQuery.filters.augmentId).includes(aug.id) ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1f1f1f]'">
-                        <Check class="w-3.5 h-3.5" v-if="getArrayVal(form.dataQuery.filters.augmentId).includes(aug.id)" />
+                    <div
+                      @click="form.dataQuery.entity = 'match_items'"
+                      class="cursor-pointer p-4 rounded-lg border-2 transition-all"
+                      :class="form.dataQuery.entity === 'match_items'
+                        ? 'border-lc-ink bg-lc-cobalt-soft lc-shadow-sm'
+                        : 'border-lc-ink-subtle bg-lc-surface-alt hover:border-lc-ink'"
+                    >
+                      <div class="font-black text-sm text-lc-text flex items-center gap-2">
+                        <span
+                          class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                          :class="form.dataQuery.entity === 'match_items' ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                        >
+                          <Check class="w-3 h-3" v-if="form.dataQuery.entity === 'match_items'" />
+                        </span>
+                        <span>独立装备维度</span>
                       </div>
-                      <img :src="aug.icon" class="w-7 h-7 rounded-md border border-gray-200 dark:border-gray-700 object-cover bg-black" />
-                      <span class="font-medium truncate flex-1" :class="[aug.tier === 3 ? 'text-transparent bg-clip-text bg-lineaar-to-r from-blue-500 to-pink-500' : aug.tier === 2 ? 'text-amber-500' : 'text-gray-700 dark:text-gray-200']">{{ aug.name }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </section>
-
-          <!-- 步骤四：聚合与指标 -->
-          <section :ref="(el) => sectionRefs[3] = el as any" class="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-8 space-y-8 transition-all hover:shadow-md">
-            <div class="border-b border-gray-100 dark:border-gray-800 pb-4">
-              <h3 class="text-xl font-black text-gray-800 dark:text-white flex items-center gap-3">
-                <div class="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300">
-                  <Database class="w-5 h-5"/>
-                </div>
-                步骤四：核心指标与沙盒计算
-              </h3>
-            </div>
-
-            <!-- 数据分类归档维度 (GroupBy) -->
-            <div class="flex flex-col justify-end relative" @click.stop>
-              <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">将数据分类归档维度</label>
-              <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                作用：将同一类数据强制压缩为一条。例如按“分路”归类，则多场对局会压缩为 上单/中单 等最多 5 条数据。<br>
-                <strong class="text-amber-600 dark:text-amber-500">排雷提示：如果您要绘制折线图展示“每一局”的单独变化轨迹，绝对不可启用此项。此项多用于饼图或排名列表。</strong>
-              </div>
-              <div @click="toggleDropdown('group')" class="w-full min-h-11 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex flex-wrap gap-2 items-center shadow-sm">
-                <span v-for="g in getArrayVal(form.dataQuery.groupBy, true)" :key="g" class="bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200 px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 border border-gray-200 dark:border-gray-700">
-                  按 {{ g === 'position' ? '分路位置' : g === 'champion_id' ? '所用英雄' : g === 'item_id' ? '购买装备' : g === 'augment_id' ? '强化符文' : g === 'queue_id' ? '游戏模式' : '其他' }} 归档
-                  <X class="w-3.5 h-3.5 hover:text-red-500 cursor-pointer transition-colors" @click.stop="toggleArrayItem('groupBy', g, true)" />
-                </span>
-                <span v-if="!getArrayVal(form.dataQuery.groupBy, true).length" class="text-gray-400 text-sm pl-1">不进行归档融合处理...</span>
-              </div>
-              <div v-if="activeDropdown === 'group'" class="absolute z-50 w-full top-full mt-2 bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-2 grid grid-cols-2 gap-2">
-                <div v-for="opt in [{val:'position', label:'分路位置'}, {val:'champion_id', label:'所用英雄'}, {val:'item_id', label:'购买装备'}, {val:'augment_id', label:'强化符文'}, {val:'queue_id', label:'游戏模式'}]" :key="opt.val" @click="toggleArrayItem('groupBy', opt.val, true)" class="px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex items-center gap-3 text-sm transition-colors">
-                  <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors" :class="getArrayVal(form.dataQuery.groupBy, true).includes(opt.val) ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-[#1f1f1f]'">
-                    <Check class="w-3.5 h-3.5" v-if="getArrayVal(form.dataQuery.groupBy, true).includes(opt.val)" />
-                  </div>
-                  <span class="text-gray-700 dark:text-gray-200 font-medium">按 {{ opt.label }}</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 核心指标与公式提取器 -->
-            <div class="space-y-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-              <div class="flex items-center justify-between">
-                <div>
-                  <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">指标提取与计算沙盒 <span class="text-red-500">*</span></label>
-                  <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                    作用：向引擎指明要提取什么字段。你可以选择简单映射单个字段，或者<strong class="text-indigo-500">编写复杂的数学公式实现高阶降维计算</strong>。
-                  </div>
-                </div>
-                <button @click="addMetric" class="text-sm text-indigo-600 hover:text-indigo-700 font-bold flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 px-4 py-2 rounded-xl transition-colors shadow-sm border border-indigo-100 dark:border-indigo-500/20"><Plus class="w-4 h-4"/>添加提取规则</button>
-              </div>
-              
-              <div v-for="(metric, idx) in form.dataQuery.metrics" :key="idx" class="flex flex-col gap-3 bg-gray-50/50 dark:bg-[#141414] p-5 rounded-2xl border border-gray-200 dark:border-gray-700 relative group hover:border-indigo-300 transition-colors">
-                <button @click="form.dataQuery.metrics.splice(idx, 1)" class="absolute right-4 top-4 text-gray-400 hover:text-red-500 bg-white dark:bg-[#1f1f1f] p-1.5 rounded-lg shadow-sm border border-gray-100 dark:border-gray-800 opacity-0 group-hover:opacity-100 transition-opacity z-10"><Trash2 class="w-4 h-4"/></button>
-                
-                <!-- 引擎模式切换器 -->
-                <div class="flex items-center gap-2 mb-3 border-b border-gray-200 dark:border-gray-800 pb-3 pr-10">
-                  <div class="text-xs font-bold text-gray-500 mr-2">提取模式:</div>
-                  <button @click="metric._isFormula = false" :class="!metric._isFormula ? 'bg-indigo-500 text-white shadow-sm' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 dark:bg-[#1f1f1f] dark:border-gray-700 dark:text-gray-400'" class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all">
-                    单一字段映射
-                  </button>
-                  <button @click="metric._isFormula = true" :class="metric._isFormula ? 'bg-indigo-500 text-white shadow-sm' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 dark:bg-[#1f1f1f] dark:border-gray-700 dark:text-gray-400'" class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1">
-                    高级公式计算 <span class="bg-indigo-600 text-white px-1.5 rounded text-[9px] ml-1" v-if="metric._isFormula">Pro</span>
-                  </button>
-                </div>
-
-                <div class="grid grid-cols-12 gap-6">
-                  <!-- 模式 A: 单一字段 -->
-                  <div v-if="!metric._isFormula" class="col-span-5 flex flex-col justify-end relative" @click.stop>
-                    <label class="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">第一步：选择数据库字段</label>
-                    <div class="text-[10px] text-gray-500 mb-2">从底层的字典中直接映射</div>
-                    <div @click="toggleDropdown(`metric_${idx}`)" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer flex justify-between items-center shadow-sm">
-                      <span class="truncate font-medium" :class="!metric.field && 'text-gray-400'">{{ metric.field ? (dictionaries.metrics[metric.field] ? `${dictionaries.metrics[metric.field]}` : metric.field) : '点击搜索字典字段...' }}</span>
-                      <ChevronDown class="w-4 h-4 text-gray-400 shrink-0"/>
-                    </div>
-                    <!-- 字段搜索弹窗 -->
-                    <div v-if="activeDropdown === `metric_${idx}`" class="absolute z-50 w-full top-full mt-2 bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-                      <div class="p-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-[#1f1f1f]">
-                        <input v-model="searchQueries.metric" type="text" class="w-full bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-colors" placeholder="输入汉字或拼音搜索，如：伤害..." autofocus />
+                      <div class="text-[11px] text-lc-muted mt-2 leading-relaxed">
+                        自动将每局购买的 7 件装备拆分为独立记录，专用于装备胜率/频次统计。
                       </div>
-                      <div class="max-h-56 overflow-y-auto p-2 ui-scrollbar">
-                        <div @click="metric.field = 'game_creation'; activeDropdown = null" class="px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex justify-between items-center text-sm transition-colors border-b border-dashed border-gray-200 dark:border-gray-700">
-                          <span class="text-gray-800 dark:text-gray-200 font-medium">对局创建时间戳</span>
-                          <span class="text-[10px] font-mono text-gray-400">game_creation</span>
-                        </div>
-                        <div v-for="mOpt in filteredMetrics" :key="mOpt.key" @click="metric.field = mOpt.key; activeDropdown = null" class="px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex justify-between items-center text-sm transition-colors">
-                          <span class="text-gray-800 dark:text-gray-200 font-medium">{{ mOpt.name }}</span>
-                          <span class="text-[10px] font-mono text-gray-400">{{ mOpt.key }}</span>
-                        </div>
+                    </div>
+
+                    <div
+                      @click="form.dataQuery.entity = 'match_augments'"
+                      class="cursor-pointer p-4 rounded-lg border-2 transition-all"
+                      :class="form.dataQuery.entity === 'match_augments'
+                        ? 'border-lc-ink bg-lc-cobalt-soft lc-shadow-sm'
+                        : 'border-lc-ink-subtle bg-lc-surface-alt hover:border-lc-ink'"
+                    >
+                      <div class="font-black text-sm text-lc-text flex items-center gap-2">
+                        <span
+                          class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                          :class="form.dataQuery.entity === 'match_augments' ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                        >
+                          <Check class="w-3 h-3" v-if="form.dataQuery.entity === 'match_augments'" />
+                        </span>
+                        <span>独立强化符文维度</span>
+                      </div>
+                      <div class="text-[11px] text-lc-muted mt-2 leading-relaxed">
+                        自动解包最多 6 个强化符文，专用于斗魂竞技场 / 大乱斗符文分析。
                       </div>
                     </div>
                   </div>
+                </div>
 
-                  <!-- 模式 B: 高级公式 -->
-                  <div v-if="metric._isFormula" class="col-span-12 flex flex-col gap-2 relative bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-xl p-3">
-                    <div class="flex items-center justify-between mb-1">
-                      <label class="block text-xs font-bold text-gray-700 dark:text-gray-300">第一步：编写原生 SQLite 运算沙盒公式</label>
-                      <div class="flex gap-2">
-                         <span @click.stop="metric.expression = (metric.expression||'') + ' MAX(game_duration / 60.0, 1) '" class="text-[10px] bg-gray-100 hover:bg-indigo-100 text-gray-600 hover:text-indigo-600 dark:bg-gray-800 dark:hover:bg-indigo-900/50 px-2 py-1 rounded cursor-pointer transition-colors">插入分均分母</span>
-                         <span @click.stop="activeDropdown = activeDropdown === `dict_${idx}` ? null : `dict_${idx}`" class="text-[10px] bg-indigo-50 hover:bg-indigo-100 text-indigo-600 px-2 py-1 rounded cursor-pointer transition-colors flex items-center gap-1"><Search class="w-3 h-3"/>查阅可用变量名</span>
-                      </div>
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5 pt-2">
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">追溯历史场次最大限制</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                      留空代表统计所有历史，建议填入 20 或 50 以保证查询性能。
                     </div>
-                    <textarea v-model="metric.expression" rows="2" class="w-full bg-gray-50 dark:bg-[#1a1a1a] border-none rounded-lg px-3 py-2 text-sm font-mono text-indigo-600 dark:text-indigo-400 outline-none focus:ring-2 focus:ring-indigo-500/30 transition-all resize-none" placeholder="例如: physical_damage_dealt / MAX(game_duration / 60.0, 1)"></textarea>
-                    
-                    <!-- 悬浮字典查阅器 -->
-                    <div v-if="activeDropdown === `dict_${idx}`" @click.stop class="absolute z-50 w-75 right-0 top-full mt-2 bg-white dark:bg-[#2a2a2a] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-                      <div class="p-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-[#1f1f1f]">
-                        <input v-model="searchQueries.metric" type="text" class="w-full bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-600 rounded-lg px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 outline-none" placeholder="搜索变量名以插入..." />
-                      </div>
-                      <div class="max-h-64 overflow-y-auto p-1 ui-scrollbar">
-                        <div v-for="mOpt in filteredMetrics" :key="mOpt.key" @click="metric.expression = (metric.expression||'') + ' ' + mOpt.key + ' '; activeDropdown = null" class="px-3 py-2 hover:bg-indigo-50 dark:hover:bg-white/5 rounded-lg cursor-pointer flex flex-col gap-1 transition-colors group">
-                          <span class="text-gray-800 dark:text-gray-200 font-medium text-xs">{{ mOpt.name }}</span>
-                          <span class="text-[10px] font-mono text-gray-400 group-hover:text-indigo-500">{{ mOpt.key }}</span>
-                        </div>
-                      </div>
-                    </div>
+                    <input
+                      v-model.number="form.dataQuery.filters.limit"
+                      type="number"
+                      class="ui-input lc-tabular [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      placeholder="例如: 20"
+                    />
                   </div>
 
-                  <!-- 聚合与别名 (无论哪种模式都需要) -->
-                  <div class="col-span-5" :class="metric._isFormula ? 'col-span-6' : 'col-span-4'">
-                    <label class="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">第二步：结果处理算法</label>
-                    <div class="text-[10px] text-gray-500 mb-2">折线图散点图选不聚合，雷达图选平均</div>
-                    <select v-model="metric.aggregate" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                      <option value="">原始计算值不聚合</option>
-                      <option value="avg">求多场平均值 (AVG)</option>
-                      <option value="sum">数值累加求和 (SUM)</option>
-                      <option value="max">寻找最高极大值 (MAX)</option>
-                      <option value="min">寻找最低极小值 (MIN)</option>
-                      <option value="count">出现次数统计 (COUNT)</option>
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">结果强制约束</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                      比赛胜负过滤，可仅分析获胜局或失败局数据。
+                    </div>
+                    <select v-model="form.dataQuery.filters.matchResult" class="ui-select">
+                      <option value="all">不限制（分析所有对局）</option>
+                      <option value="win">仅分析胜利的对局</option>
+                      <option value="loss">仅分析失败的对局</option>
                     </select>
                   </div>
-                  
-                  <div class="col-span-7" :class="metric._isFormula ? 'col-span-6' : 'col-span-3'">
-                    <label class="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">第三步：变量别名 <span class="text-red-500">*</span></label>
-                    <div class="text-[10px] text-gray-500 mb-2">为这段结果起个纯英文名字（必填）</div>
-                    <input v-model="metric.alias" type="text" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 shadow-sm transition-all" placeholder="如: calc_my_magic_dmg" />
+                </div>
+
+                <!-- 多选过滤组 -->
+                <div class="space-y-4 pt-5 border-t-2 border-lc-ink-subtle">
+                  <div>
+                    <label class="block text-xs font-extrabold text-lc-text">多维度数据源过滤条件组</label>
+                    <div class="text-[11px] text-lc-muted mt-1 leading-relaxed">
+                      若某项未添加任何标签，引擎默认不限制该条件（全包）。
+                    </div>
+                  </div>
+
+                  <!-- 游戏模式筛选 -->
+                  <div class="relative" @click.stop>
+                    <label class="block lc-kicker mb-1.5 text-lc-text">约束游戏模式 // QUEUE</label>
+                    <div
+                      @click="toggleDropdown('queue')"
+                      class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-3 py-1.5 text-xs text-lc-text cursor-pointer flex flex-wrap gap-1.5 items-center lc-shadow-sm"
+                    >
+                      <span
+                        v-for="q in getArrayVal(form.dataQuery.filters.queueId)"
+                        :key="q"
+                        class="lc-badge lc-badge-cobalt flex items-center gap-1"
+                      >
+                        <span>{{ dictionaries.queues[q] || '未知模式' }}</span>
+                        <X class="w-3 h-3 hover:text-lc-vermilion cursor-pointer" @click.stop="toggleArrayItem('queueId', q)" />
+                      </span>
+                      <span v-if="!getArrayVal(form.dataQuery.filters.queueId).length" class="text-lc-muted">
+                        未添加限制条件，代表通吃所有模式...
+                      </span>
+                    </div>
+                    <div
+                      v-if="activeDropdown === 'queue'"
+                      class="absolute z-50 w-full mt-2 bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg max-h-64 overflow-y-auto p-2 ui-scrollbar"
+                    >
+                      <div
+                        v-for="(name, id) in dictionaries.queues"
+                        :key="id"
+                        @click="toggleArrayItem('queueId', Number(id))"
+                        class="px-3 py-2 hover:bg-lc-surface-alt rounded-md cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                      >
+                        <div
+                          class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                          :class="getArrayVal(form.dataQuery.filters.queueId).includes(Number(id)) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                        >
+                          <Check class="w-3 h-3" v-if="getArrayVal(form.dataQuery.filters.queueId).includes(Number(id))" />
+                        </div>
+                        <span class="text-lc-text font-bold">{{ name }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 分路位置筛选 -->
+                  <div class="relative" @click.stop>
+                    <label class="block lc-kicker mb-1.5 text-lc-text">约束游玩分路 // POSITION</label>
+                    <div
+                      @click="toggleDropdown('pos')"
+                      class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-3 py-1.5 text-xs text-lc-text cursor-pointer flex flex-wrap gap-1.5 items-center lc-shadow-sm"
+                    >
+                      <span
+                        v-for="p in getArrayVal(form.dataQuery.filters.position)"
+                        :key="p"
+                        class="lc-badge lc-badge-cobalt flex items-center gap-1"
+                      >
+                        <span>{{ dictionaries.positions[p] || p }}</span>
+                        <X class="w-3 h-3 hover:text-lc-vermilion cursor-pointer" @click.stop="toggleArrayItem('position', p)" />
+                      </span>
+                      <span v-if="!getArrayVal(form.dataQuery.filters.position).length" class="text-lc-muted">
+                        未添加分路限制条件...
+                      </span>
+                    </div>
+                    <div
+                      v-if="activeDropdown === 'pos'"
+                      class="absolute z-50 w-full mt-2 bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg p-2 grid grid-cols-2 gap-1.5"
+                    >
+                      <div
+                        v-for="(name, key) in dictionaries.positions"
+                        :key="key"
+                        @click="toggleArrayItem('position', String(key))"
+                        class="px-3 py-2 hover:bg-lc-surface-alt rounded-md cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                      >
+                        <div
+                          class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                          :class="getArrayVal(form.dataQuery.filters.position).includes(String(key)) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                        >
+                          <Check class="w-3 h-3" v-if="getArrayVal(form.dataQuery.filters.position).includes(String(key))" />
+                        </div>
+                        <span class="text-lc-text font-bold">{{ name }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 英雄筛选 -->
+                  <div class="relative" @click.stop>
+                    <label class="block lc-kicker mb-1.5 text-lc-text">约束使用英雄 // CHAMPION</label>
+                    <div
+                      @click="toggleDropdown('champ')"
+                      class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-3 py-1.5 text-xs text-lc-text cursor-pointer flex flex-wrap gap-1.5 items-center lc-shadow-sm"
+                    >
+                      <span
+                        v-for="cid in getArrayVal(form.dataQuery.filters.championId)"
+                        :key="cid"
+                        class="inline-flex items-center gap-1.5 bg-lc-surface-alt border-[1.5px] border-lc-ink rounded-md pr-2 pl-1 py-0.5 text-xs font-bold text-lc-text"
+                      >
+                        <img :src="getChampionData(cid)?.icon" class="w-5 h-5 rounded-xs border border-lc-ink object-cover" />
+                        <span>{{ getChampionData(cid)?.name }}</span>
+                        <X class="w-3 h-3 hover:text-lc-vermilion cursor-pointer" @click.stop="toggleArrayItem('championId', cid)" />
+                      </span>
+                      <span v-if="!getArrayVal(form.dataQuery.filters.championId).length" class="text-lc-muted">
+                        未限制具体英雄，点击搜索英雄...
+                      </span>
+                    </div>
+                    <div
+                      v-if="activeDropdown === 'champ'"
+                      class="absolute bottom-full mb-2 z-50 w-full bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg overflow-hidden flex flex-col"
+                    >
+                      <div class="p-2.5 border-b-2 border-lc-ink bg-lc-surface-alt">
+                        <input
+                          v-model="searchQueries.champ"
+                          type="text"
+                          class="ui-input text-xs py-1.5"
+                          placeholder="输入搜索英雄..."
+                          autofocus
+                        />
+                      </div>
+                      <div class="max-h-60 overflow-y-auto p-2 ui-scrollbar grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        <div
+                          v-for="champ in filteredChampions"
+                          :key="champ.id"
+                          @click="toggleArrayItem('championId', champ.id)"
+                          class="px-2.5 py-1.5 hover:bg-lc-surface-alt rounded-md cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                        >
+                          <div
+                            class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                            :class="getArrayVal(form.dataQuery.filters.championId).includes(champ.id) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                          >
+                            <Check class="w-3 h-3" v-if="getArrayVal(form.dataQuery.filters.championId).includes(champ.id)" />
+                          </div>
+                          <img :src="champ.icon" class="w-6 h-6 rounded-sm border-[1.5px] border-lc-ink object-cover shrink-0" />
+                          <span class="text-lc-text font-bold truncate">{{ champ.name }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 独立装备筛选 (match_items) -->
+                  <div class="relative" v-if="form.dataQuery.entity === 'match_items'" @click.stop>
+                    <label class="block lc-kicker mb-1.5 text-lc-ochre">约束包含装备 // ITEM ENTITY</label>
+                    <div
+                      @click="toggleDropdown('item')"
+                      class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-3 py-1.5 text-xs text-lc-text cursor-pointer flex flex-wrap gap-1.5 items-center lc-shadow-sm"
+                    >
+                      <span
+                        v-for="iid in getArrayVal(form.dataQuery.filters.itemId)"
+                        :key="iid"
+                        class="inline-flex items-center gap-1.5 bg-lc-ochre-soft border-[1.5px] border-lc-ink rounded-md pr-2 pl-1 py-0.5 text-xs font-bold text-lc-text"
+                      >
+                        <img :src="getItemData(iid)?.icon" class="w-5 h-5 rounded-xs border border-lc-ink object-cover" />
+                        <span>{{ getItemData(iid)?.name }}</span>
+                        <X class="w-3 h-3 hover:text-lc-vermilion cursor-pointer" @click.stop="toggleArrayItem('itemId', iid)" />
+                      </span>
+                      <span v-if="!getArrayVal(form.dataQuery.filters.itemId).length" class="text-lc-muted">
+                        未限制具体装备，点击搜索装备...
+                      </span>
+                    </div>
+                    <div
+                      v-if="activeDropdown === 'item'"
+                      class="absolute bottom-full mb-2 z-50 w-full bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg overflow-hidden flex flex-col"
+                    >
+                      <div class="p-2.5 border-b-2 border-lc-ink bg-lc-surface-alt">
+                        <input
+                          v-model="searchQueries.item"
+                          type="text"
+                          class="ui-input text-xs py-1.5"
+                          placeholder="输入搜索装备..."
+                          autofocus
+                        />
+                      </div>
+                      <div class="max-h-60 overflow-y-auto p-2 ui-scrollbar grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        <div
+                          v-for="item in filteredItems"
+                          :key="item.id"
+                          @click="toggleArrayItem('itemId', item.id)"
+                          class="px-2.5 py-1.5 hover:bg-lc-surface-alt rounded-md cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                        >
+                          <div
+                            class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                            :class="getArrayVal(form.dataQuery.filters.itemId).includes(item.id) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                          >
+                            <Check class="w-3 h-3" v-if="getArrayVal(form.dataQuery.filters.itemId).includes(item.id)" />
+                          </div>
+                          <img :src="item.icon" class="w-6 h-6 rounded-sm border-[1.5px] border-lc-ink object-cover shrink-0" />
+                          <span class="text-lc-text font-bold truncate">{{ item.name }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 独立强化符文筛选 (match_augments) -->
+                  <div class="relative" v-if="form.dataQuery.entity === 'match_augments'" @click.stop>
+                    <label class="block lc-kicker mb-1.5 text-lc-plum">约束强化符文 // AUGMENT ENTITY</label>
+                    <div
+                      @click="toggleDropdown('augment')"
+                      class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-3 py-1.5 text-xs text-lc-text cursor-pointer flex flex-wrap gap-1.5 items-center lc-shadow-sm"
+                    >
+                      <span
+                        v-for="aid in getArrayVal(form.dataQuery.filters.augmentId)"
+                        :key="aid"
+                        class="inline-flex items-center gap-1.5 bg-lc-plum-soft border-[1.5px] border-lc-ink rounded-md pr-2 pl-1 py-0.5 text-xs font-bold text-lc-text"
+                      >
+                        <img :src="getAugmentData(aid)?.icon" class="w-5 h-5 rounded-xs border border-lc-ink object-cover bg-lc-recessed" />
+                        <span :class="getAugmentData(aid)?.tier === 3 ? 'text-lc-plum font-black' : getAugmentData(aid)?.tier === 2 ? 'text-lc-ochre font-bold' : 'text-lc-text'">
+                          {{ getAugmentData(aid)?.name }}
+                        </span>
+                        <X class="w-3 h-3 hover:text-lc-vermilion cursor-pointer" @click.stop="toggleArrayItem('augmentId', aid)" />
+                      </span>
+                      <span v-if="!getArrayVal(form.dataQuery.filters.augmentId).length" class="text-lc-muted">
+                        未限制具体强化符文，点击搜索符文...
+                      </span>
+                    </div>
+                    <div
+                      v-if="activeDropdown === 'augment'"
+                      class="absolute bottom-full mb-2 z-50 w-full bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg overflow-hidden flex flex-col"
+                    >
+                      <div class="p-2.5 border-b-2 border-lc-ink bg-lc-surface-alt">
+                        <input
+                          v-model="searchQueries.augment"
+                          type="text"
+                          class="ui-input text-xs py-1.5"
+                          placeholder="输入搜索强化符文..."
+                          autofocus
+                        />
+                      </div>
+                      <div class="max-h-60 overflow-y-auto p-2 ui-scrollbar grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        <div
+                          v-for="aug in filteredAugments"
+                          :key="aug.id"
+                          @click="toggleArrayItem('augmentId', aug.id)"
+                          class="px-2.5 py-1.5 hover:bg-lc-surface-alt rounded-md cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                        >
+                          <div
+                            class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                            :class="getArrayVal(form.dataQuery.filters.augmentId).includes(aug.id) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                          >
+                            <Check class="w-3 h-3" v-if="getArrayVal(form.dataQuery.filters.augmentId).includes(aug.id)" />
+                          </div>
+                          <img :src="aug.icon" class="w-6 h-6 rounded-sm border-[1.5px] border-lc-ink object-cover bg-lc-recessed shrink-0" />
+                          <span
+                            class="font-bold truncate flex-1"
+                            :class="aug.tier === 3 ? 'text-lc-plum font-black' : aug.tier === 2 ? 'text-lc-ochre' : 'text-lc-text'"
+                          >
+                            {{ aug.name }}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            <!-- 排序与输出限制 -->
-            <div class="grid grid-cols-12 gap-8 pt-4 border-t border-gray-100 dark:border-gray-800">
-               <div class="col-span-7 flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">结果输出排序依据</label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：调整最终数据的数组顺序。<br>
-                  提示：如绘制时间折线图，请在提取指标中加入“对局创建时间戳”别名，并在此处选择“从小到大”正向流动。
-                </div>
-                <div class="flex gap-2">
-                  <select v-model="form.dataQuery.sortBy.field" class="flex-1 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                    <option value="">默认顺序</option>
-                    <option v-for="alias in availableAliases" :key="alias" :value="alias">依变量：{{ alias }}</option>
-                  </select>
-                  <select v-if="form.dataQuery.sortBy.field" v-model="form.dataQuery.sortBy.direction" class="w-40 shrink-0 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                    <option value="DESC">从大到小</option>
-                    <option value="ASC">从小到大</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="col-span-5 flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">结果输出数量上限</label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：截断数据。例如制作“排行榜”时填入特定数字。
-                </div>
-                <input v-model.number="form.dataQuery.outputLimit" type="number" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="留空代表不截断" />
-              </div>
-            </div>
-          </section>
-
-          <!-- 步骤五：视觉渲染 -->
-          <section :ref="(el) => sectionRefs[4] = el as any" class="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-8 space-y-8 transition-all hover:shadow-md">
-            <div class="border-b border-gray-100 dark:border-gray-800 pb-4">
-              <h3 class="text-xl font-black text-gray-800 dark:text-white flex items-center gap-3">
-                <div class="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300">
-                  <PieChart class="w-5 h-5"/>
-                </div>
-                步骤五：视觉渲染映射
-              </h3>
-            </div>
-
-            <!-- [核心新增]: 渲染模式与图表类型组合 -->
-            <div class="grid grid-cols-2 gap-8">
-               <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">底层呈现图表类型 <span class="text-red-500">*</span></label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：决定最后选用什么组件画图。
-                </div>
-                <select v-model="form.visualization.type" @change="handleChartTypeChange" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm font-bold text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                  <option value="stat-card">数值看板卡片 (展示醒目的独立数据值)</option>
-                  <option value="line">折线趋势图 (多用于单局表现轨迹)</option>
-                  <option value="bar">多维柱状图 (多用于直观对比高低)</option>
-                  <option value="radar">能力雷达图 (多用于六边形综合评估)</option>
-                  <option value="scatter">分布散点图 (寻找双重数据属性关联)</option>
-                  <option value="pie">环状饼图 (展示分类数据的占比)</option>
-                  <option value="list">排行榜单 (列表化自顶向下罗列)</option>
-                </select>
-              </div>
-
-              <!-- 多人对比渲染模式配置器 -->
-              <div class="flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">多人对比渲染模式 <span class="text-red-500">*</span></label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：当图表收到多名玩家数据时该如何呈现。折线/雷达/散点图推荐「独立叠加」，柱状/饼图/榜单推荐「横向聚合」。
-                </div>
-                <select v-model="form.visualization.compareMode" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm font-bold text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                  <option value="overlay">独立叠加模式 (不同玩家分别生成独立的折线/雷达网)</option>
-                  <option value="aggregate">横向聚合模式 (不同玩家汇集在一起横向对比长短大小)</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- Category Field，饼图、列表专用 -->
-            <div class="grid grid-cols-2 gap-8 mt-6" v-if="['pie','list'].includes(form.visualization.type)">
-              <div class="flex flex-col justify-end col-span-1">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">类目标签映射</label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：指定将哪个变量当作饼图切片上的文字说明。通常选择步骤四中用作分类归档维度的那个字段名称。
-                </div>
-                <select v-model="form.visualization.categoryField" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                  <option value="">留空 (让引擎根据归档维度自动推断)</option>
-                  <option v-for="f in availableVizFields" :key="f" :value="f">强制指定为：{{ f }}</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- XY 轴设定，仅供图表类 -->
-            <div class="flex gap-8 mt-6" v-if="['line','bar','scatter'].includes(form.visualization.type)">
-              <div class="flex-1 flex flex-col justify-end">
-                <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">横轴映射</label>
-                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                  作用：折线图和柱状图底部的轴线应该拿什么变量填充。通常选择在“步骤四”获取好的带有时间的变量别名。
-                </div>
-                <div class="flex gap-2">
-                   <select v-model="form.visualization.xAxis.field" class="flex-1 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                     <option value="">默认递增序列</option>
-                     <option v-for="f in availableVizFields" :key="f" :value="f">选用变量：{{ f }}</option>
-                   </select>
-                   <select v-if="form.visualization.xAxis.field === '' || form.visualization.xAxis.field" v-model="form.visualization.xAxis.format" class="w-32 bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none shrink-0 shadow-sm cursor-pointer">
-                     <option value="index">排序索引</option>
-                     <option value="time">时间戳</option>
-                     <option value="value">纯数值</option>
-                   </select>
-                </div>
-              </div>
-
-              <div class="flex-1 flex flex-col justify-end" v-if="form.visualization.type === 'scatter'">
-                 <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">纵轴映射</label>
-                 <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3 leading-relaxed">
-                   作用：散点图专属的纵坐标变量来源绑定。
-                 </div>
-                 <select v-model="form.visualization.yAxis.field" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                   <option value="">默认配置</option>
-                   <option v-for="f in availableVizFields" :key="f" :value="f">选用变量：{{ f }}</option>
-                 </select>
-              </div>
-            </div>
-
-            <!-- Series 渲染队列 -->
-            <div class="space-y-4 pt-6 border-t border-gray-100 dark:border-gray-800">
-              <div class="flex items-center justify-between">
-                <div>
-                  <label class="block text-sm font-bold text-gray-700 dark:text-gray-300">数据展示序列挂载 <span class="text-red-500">*</span></label>
-                  <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                    作用：在这里添加需要画几条线（或者几个雷达角），并为它们绑定好步骤四提取好的数据别名。
+            <!-- 步骤四：核心指标与沙盒计算 -->
+            <section :ref="(el) => sectionRefs[3] = el as any" class="ui-card overflow-hidden">
+              <div class="lc-panel-header">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-md bg-lc-plum-soft text-lc-plum border-2 border-lc-ink flex items-center justify-center shrink-0">
+                    <Database class="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div class="lc-kicker text-lc-plum">STEP 04 // AGGREGATION &amp; METRICS</div>
+                    <h3 class="text-base font-black text-lc-text">步骤四：核心指标与沙盒计算</h3>
                   </div>
                 </div>
-                <button @click="addSeries" class="text-sm text-indigo-600 hover:text-indigo-700 font-bold flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 px-4 py-2 rounded-xl transition-colors shadow-sm border border-indigo-100 dark:border-indigo-500/20"><Plus class="w-4 h-4"/>添加一个展示系列</button>
+                <span class="lc-badge lc-badge-plum lc-tabular">{{ form.dataQuery.metrics.length }} METRICS</span>
               </div>
-              
-              <div v-for="(serie, idx) in form.visualization.series" :key="idx" class="flex items-end gap-4 bg-gray-50/50 dark:bg-[#141414] p-4 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm hover:border-indigo-300 transition-colors">
-                <div class="flex-1 flex flex-col justify-end">
-                   <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2">选取要画的变量结果</label>
-                   <select v-model="serie.field" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer shadow-sm">
-                     <option value="">点击选择变量别名...</option>
-                     <option v-for="alias in availableAliases" :key="alias" :value="alias">结果变量：{{ alias }}</option>
-                   </select>
+
+              <div class="p-5 sm:p-6 space-y-6">
+                <!-- GroupBy -->
+                <div class="relative" @click.stop>
+                  <label class="block text-xs font-extrabold text-lc-text">数据分类归档维度 (GROUP BY)</label>
+                  <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                    将同一类数据压缩为一条记录（多用于饼图、排行榜）。
+                    <strong class="text-lc-ochre">绘制单局趋势折线图时请留空。</strong>
+                  </div>
+                  <div
+                    @click="toggleDropdown('group')"
+                    class="w-full min-h-10.5 bg-lc-surface border-2 border-lc-ink rounded-lg px-3 py-1.5 text-xs text-lc-text cursor-pointer flex flex-wrap gap-1.5 items-center lc-shadow-sm"
+                  >
+                    <span
+                      v-for="g in getArrayVal(form.dataQuery.groupBy, true)"
+                      :key="g"
+                      class="lc-badge lc-badge-plum flex items-center gap-1"
+                    >
+                      <span>
+                        按 {{ g === 'position' ? '分路位置' : g === 'champion_id' ? '所用英雄' : g === 'item_id' ? '购买装备' : g === 'augment_id' ? '强化符文' : g === 'queue_id' ? '游戏模式' : '其他' }} 归档
+                      </span>
+                      <X class="w-3 h-3 hover:text-lc-vermilion cursor-pointer" @click.stop="toggleArrayItem('groupBy', g, true)" />
+                    </span>
+                    <span v-if="!getArrayVal(form.dataQuery.groupBy, true).length" class="text-lc-muted">
+                      不进行归档融合处理...
+                    </span>
+                  </div>
+                  <div
+                    v-if="activeDropdown === 'group'"
+                    class="absolute z-50 w-full top-full mt-2 bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg p-2 grid grid-cols-2 gap-1.5"
+                  >
+                    <div
+                      v-for="opt in [{val:'position', label:'分路位置'}, {val:'champion_id', label:'所用英雄'}, {val:'item_id', label:'购买装备'}, {val:'augment_id', label:'强化符文'}, {val:'queue_id', label:'游戏模式'}]"
+                      :key="opt.val"
+                      @click="toggleArrayItem('groupBy', opt.val, true)"
+                      class="px-3 py-2 hover:bg-lc-surface-alt rounded-md cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                    >
+                      <div
+                        class="w-4 h-4 rounded-xs border-2 border-lc-ink flex items-center justify-center shrink-0"
+                        :class="getArrayVal(form.dataQuery.groupBy, true).includes(opt.val) ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'bg-lc-surface'"
+                      >
+                        <Check class="w-3 h-3" v-if="getArrayVal(form.dataQuery.groupBy, true).includes(opt.val)" />
+                      </div>
+                      <span class="text-lc-text font-bold">按 {{ opt.label }}</span>
+                    </div>
+                  </div>
                 </div>
-                <div class="flex-1 flex flex-col justify-end">
-                   <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2">图例展示文本</label>
-                   <input v-model="serie.name" type="text" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm" placeholder="前端界面显示的名称" />
+
+                <!-- Metrics List -->
+                <div class="space-y-4 pt-5 border-t-2 border-lc-ink-subtle">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <label class="block text-xs font-extrabold text-lc-text">
+                        指标提取与计算沙盒 <span class="text-lc-vermilion">*</span>
+                      </label>
+                      <div class="text-[11px] text-lc-muted mt-0.5 leading-relaxed">
+                        选择单个字典字段映射，或编写 SQLite 数学公式进行高阶运算。
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      @click="addMetric"
+                      class="ui-btn ui-btn-primary text-xs py-1.5 px-3"
+                    >
+                      <Plus class="w-3.5 h-3.5" />
+                      <span>添加提取规则</span>
+                    </button>
+                  </div>
+
+                  <div
+                    v-if="form.dataQuery.metrics.length === 0"
+                    class="ui-card-recessed p-5 text-center text-xs text-lc-muted"
+                  >
+                    尚未添加任何指标，点击右上角「添加提取规则」开始配置。
+                  </div>
+
+                  <div
+                    v-for="(metric, idx) in form.dataQuery.metrics"
+                    :key="idx"
+                    class="ui-card-flat bg-lc-surface-alt p-4 flex flex-col gap-3.5 relative"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-[1.5px] border-lc-ink-subtle">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="lc-badge lc-tabular">#{{ Number(idx) + 1 }}</span>
+                        <button
+                          type="button"
+                          @click="metric._isFormula = false"
+                          class="px-2.5 py-1 rounded-md text-xs font-extrabold border-[1.5px] cursor-pointer transition-colors"
+                          :class="!metric._isFormula
+                            ? 'bg-lc-cobalt text-lc-cobalt-ink border-lc-ink'
+                            : 'bg-lc-surface text-lc-muted border-lc-ink-subtle hover:text-lc-text'"
+                        >
+                          单一字段映射
+                        </button>
+                        <button
+                          type="button"
+                          @click="metric._isFormula = true"
+                          class="px-2.5 py-1 rounded-md text-xs font-extrabold border-[1.5px] cursor-pointer transition-colors flex items-center gap-1"
+                          :class="metric._isFormula
+                            ? 'bg-lc-plum text-lc-plum-ink border-lc-ink'
+                            : 'bg-lc-surface text-lc-muted border-lc-ink-subtle hover:text-lc-text'"
+                        >
+                          <span>高级公式计算</span>
+                          <span class="px-1 rounded-xs text-[9px] bg-lc-ochre text-lc-ochre-ink border border-lc-ink">PRO</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        @click="form.dataQuery.metrics.splice(idx, 1)"
+                        class="ui-btn-icon w-7 h-7 text-lc-vermilion hover:bg-lc-vermilion-soft"
+                        title="删除此规则"
+                      >
+                        <Trash2 class="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 @xl:grid-cols-12 gap-4">
+                      <!-- 模式 A: 单一字段 -->
+                      <div v-if="!metric._isFormula" class="@xl:col-span-5 flex flex-col justify-end relative" @click.stop>
+                        <label class="block text-xs font-extrabold text-lc-text mb-1">1. 选择数据库字段</label>
+                        <div class="text-[10px] text-lc-muted mb-1.5">从底层字典直接映射</div>
+                        <div
+                          @click="toggleDropdown(`metric_${idx}`)"
+                          class="ui-input py-2 text-xs cursor-pointer flex justify-between items-center"
+                        >
+                          <span class="truncate font-bold" :class="!metric.field && 'text-lc-muted font-normal'">
+                            {{ metric.field ? (dictionaries.metrics[metric.field] ? `${dictionaries.metrics[metric.field]}` : metric.field) : '点击搜索字典字段...' }}
+                          </span>
+                          <ChevronDown class="w-4 h-4 text-lc-muted shrink-0" />
+                        </div>
+
+                        <div
+                          v-if="activeDropdown === `metric_${idx}`"
+                          class="absolute z-50 w-full top-full mt-2 bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg overflow-hidden flex flex-col"
+                        >
+                          <div class="p-2.5 border-b-2 border-lc-ink bg-lc-surface-alt">
+                            <input
+                              v-model="searchQueries.metric"
+                              type="text"
+                              class="ui-input text-xs py-1.5"
+                              placeholder="搜索字段名，如：伤害..."
+                              autofocus
+                            />
+                          </div>
+                          <div class="max-h-56 overflow-y-auto p-1.5 ui-scrollbar">
+                            <div
+                              @click="metric.field = 'game_creation'; activeDropdown = null"
+                              class="px-3 py-2 hover:bg-lc-surface-alt rounded-md cursor-pointer flex justify-between items-center text-xs border-b border-dashed border-lc-ink-subtle"
+                            >
+                              <span class="text-lc-text font-bold">对局创建时间戳</span>
+                              <span class="text-[10px] lc-tabular text-lc-muted">game_creation</span>
+                            </div>
+                            <div
+                              v-for="mOpt in filteredMetrics"
+                              :key="mOpt.key"
+                              @click="metric.field = mOpt.key; activeDropdown = null"
+                              class="px-3 py-2 hover:bg-lc-surface-alt rounded-md cursor-pointer flex justify-between items-center text-xs gap-2"
+                            >
+                              <span class="text-lc-text font-bold truncate">{{ mOpt.name }}</span>
+                              <span class="text-[10px] lc-tabular text-lc-muted shrink-0">{{ mOpt.key }}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- 模式 B: 高级公式 -->
+                      <div v-if="metric._isFormula" class="@xl:col-span-12 flex flex-col gap-2 relative ui-card-recessed p-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <label class="block text-xs font-extrabold text-lc-text">1. 编写原生 SQLite 运算沙盒公式</label>
+                          <div class="flex gap-2">
+                            <button
+                              type="button"
+                              @click.stop="metric.expression = (metric.expression||'') + ' MAX(game_duration / 60.0, 1) '"
+                              class="px-2 py-1 rounded-md text-[10px] font-extrabold bg-lc-surface border-[1.5px] border-lc-ink text-lc-text hover:bg-lc-ochre-soft cursor-pointer"
+                            >
+                              + 插入分均分母
+                            </button>
+                            <button
+                              type="button"
+                              @click.stop="activeDropdown = activeDropdown === `dict_${idx}` ? null : `dict_${idx}`"
+                              class="px-2 py-1 rounded-md text-[10px] font-extrabold bg-lc-cobalt-soft border-[1.5px] border-lc-cobalt text-lc-cobalt cursor-pointer flex items-center gap-1"
+                            >
+                              <Search class="w-3 h-3" />
+                              <span>查阅可用变量</span>
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          v-model="metric.expression"
+                          rows="2"
+                          class="ui-input lc-tabular text-xs text-lc-cobalt resize-none"
+                          placeholder="例如: physical_damage_dealt / MAX(game_duration / 60.0, 1)"
+                        ></textarea>
+
+                        <!-- 悬浮字典查阅器 -->
+                        <div
+                          v-if="activeDropdown === `dict_${idx}`"
+                          @click.stop
+                          class="absolute z-50 w-72 right-0 top-full mt-2 bg-lc-surface border-2 border-lc-ink rounded-lg lc-shadow-lg overflow-hidden flex flex-col"
+                        >
+                          <div class="p-2 border-b-2 border-lc-ink bg-lc-surface-alt">
+                            <input
+                              v-model="searchQueries.metric"
+                              type="text"
+                              class="ui-input text-xs py-1"
+                              placeholder="搜索变量名以插入..."
+                            />
+                          </div>
+                          <div class="max-h-60 overflow-y-auto p-1.5 ui-scrollbar">
+                            <div
+                              v-for="mOpt in filteredMetrics"
+                              :key="mOpt.key"
+                              @click="metric.expression = (metric.expression||'') + ' ' + mOpt.key + ' '; activeDropdown = null"
+                              class="px-2.5 py-2 hover:bg-lc-cobalt-soft rounded-md cursor-pointer flex flex-col gap-0.5 transition-colors"
+                            >
+                              <span class="text-lc-text font-bold text-xs">{{ mOpt.name }}</span>
+                              <span class="text-[10px] lc-tabular text-lc-cobalt">{{ mOpt.key }}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- 聚合算法 -->
+                      <div :class="metric._isFormula ? '@xl:col-span-6' : '@xl:col-span-4'">
+                        <label class="block text-xs font-extrabold text-lc-text mb-1">2. 结果处理算法</label>
+                        <div class="text-[10px] text-lc-muted mb-1.5">折线/散点选不聚合，雷达选平均</div>
+                        <select v-model="metric.aggregate" class="ui-select text-xs py-2">
+                          <option value="">原始计算值不聚合</option>
+                          <option value="avg">求多场平均值 (AVG)</option>
+                          <option value="sum">数值累加求和 (SUM)</option>
+                          <option value="max">寻找最高极大值 (MAX)</option>
+                          <option value="min">寻找最低极小值 (MIN)</option>
+                          <option value="count">出现次数统计 (COUNT)</option>
+                        </select>
+                      </div>
+
+                      <!-- 变量别名 -->
+                      <div :class="metric._isFormula ? '@xl:col-span-6' : '@xl:col-span-3'">
+                        <label class="block text-xs font-extrabold text-lc-text mb-1">
+                          3. 变量别名 <span class="text-lc-vermilion">*</span>
+                        </label>
+                        <div class="text-[10px] text-lc-muted mb-1.5">纯英文标识名（必填）</div>
+                        <input
+                          v-model="metric.alias"
+                          type="text"
+                          class="ui-input text-xs py-2 lc-tabular"
+                          placeholder="如: calc_dpm"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div class="w-24 shrink-0 flex flex-col justify-end">
-                   <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2">雷达图最高阈值</label>
-                   <input v-model.number="serie.max" type="number" class="w-full bg-white dark:bg-[#1f1f1f] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-800 dark:text-gray-200 outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all shadow-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="选填数值" />
+
+                <!-- 排序与输出限制 -->
+                <div class="grid grid-cols-1 @xl:grid-cols-12 gap-5 pt-5 border-t-2 border-lc-ink-subtle">
+                  <div class="@xl:col-span-7 flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">结果输出排序依据</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                      绘制时间折线图建议按时间戳别名「从小到大」正向排序。
+                    </div>
+                    <div class="flex gap-2">
+                      <select v-model="form.dataQuery.sortBy.field" class="ui-select flex-1 text-xs">
+                        <option value="">默认顺序</option>
+                        <option v-for="alias in availableAliases" :key="alias" :value="alias">依变量：{{ alias }}</option>
+                      </select>
+                      <select
+                        v-if="form.dataQuery.sortBy.field"
+                        v-model="form.dataQuery.sortBy.direction"
+                        class="ui-select w-36 shrink-0 text-xs"
+                      >
+                        <option value="DESC">从大到小</option>
+                        <option value="ASC">从小到大</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="@xl:col-span-5 flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">结果输出数量上限</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5 leading-relaxed">
+                      截断输出条数（例如 Top 10 排行榜）。
+                    </div>
+                    <input
+                      v-model.number="form.dataQuery.outputLimit"
+                      type="number"
+                      class="ui-input lc-tabular [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      placeholder="留空代表不截断"
+                    />
+                  </div>
                 </div>
-                <div class="w-16 shrink-0 flex flex-col items-center justify-end pb-1">
-                   <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2">色相</label>
-                   <div class="relative w-9 h-9 rounded-full overflow-hidden border-2 border-gray-300 dark:border-gray-600 shadow-md cursor-pointer hover:scale-110 transition-transform">
-                     <input v-model="serie.color" type="color" class="absolute -top-2 -left-2 w-14 h-14 cursor-pointer" />
-                   </div>
-                </div>
-                <button @click="form.visualization.series.splice(idx, 1)" class="mb-1 p-2 text-gray-400 hover:text-red-500 bg-white dark:bg-[#1f1f1f] rounded-lg border border-gray-100 dark:border-gray-800 shadow-sm transition-colors"><Trash2 class="w-5 h-5"/></button>
               </div>
-            </div>
+            </section>
 
-          </section>
+            <!-- 步骤五：视觉渲染映射 -->
+            <section :ref="(el) => sectionRefs[4] = el as any" class="ui-card overflow-hidden">
+              <div class="lc-panel-header">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-md bg-lc-vermilion-soft text-lc-vermilion border-2 border-lc-ink flex items-center justify-center shrink-0">
+                    <PieChart class="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div class="lc-kicker text-lc-vermilion">STEP 05 // VISUALIZATION MAPPING</div>
+                    <h3 class="text-base font-black text-lc-text">步骤五：视觉渲染映射</h3>
+                  </div>
+                </div>
+                <span class="lc-badge lc-badge-vermilion">{{ form.visualization.type.toUpperCase() }}</span>
+              </div>
 
+              <div class="p-5 sm:p-6 space-y-6">
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5">
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">
+                      底层呈现图表类型 <span class="text-lc-vermilion">*</span>
+                    </label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">决定最后选用哪种图表组件渲染。</div>
+                    <select v-model="form.visualization.type" @change="handleChartTypeChange" class="ui-select">
+                      <option value="stat-card">数值看板卡片 (展示醒目的独立数据值)</option>
+                      <option value="line">折线趋势图 (多用于单局表现轨迹)</option>
+                      <option value="bar">多维柱状图 (多用于直观对比高低)</option>
+                      <option value="radar">能力雷达图 (多用于六边形综合评估)</option>
+                      <option value="scatter">分布散点图 (寻找双重数据属性关联)</option>
+                      <option value="pie">环状饼图 (展示分类数据的占比)</option>
+                      <option value="list">排行榜单 (列表化自顶向下罗列)</option>
+                    </select>
+                  </div>
+
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">
+                      多人对比渲染模式 <span class="text-lc-vermilion">*</span>
+                    </label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">
+                      折线/雷达/散点推荐「独立叠加」，柱状/饼图/榜单推荐「横向聚合」。
+                    </div>
+                    <select v-model="form.visualization.compareMode" class="ui-select">
+                      <option value="overlay">独立叠加模式 (不同玩家各自独立曲线/雷达)</option>
+                      <option value="aggregate">横向聚合模式 (不同玩家汇集对比长短大小)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Category Field (pie / list) -->
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5" v-if="['pie','list'].includes(form.visualization.type)">
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">类目标签映射</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">
+                      指定哪个变量作为饼图切片或列表项名称，通常与步骤四的归档维度一致。
+                    </div>
+                    <select v-model="form.visualization.categoryField" class="ui-select">
+                      <option value="">留空 (根据归档维度自动推断)</option>
+                      <option v-for="f in availableVizFields" :key="f" :value="f">强制指定为：{{ f }}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- XY Axis (line / bar / scatter) -->
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5" v-if="['line','bar','scatter'].includes(form.visualization.type)">
+                  <div class="flex flex-col justify-end">
+                    <label class="block text-xs font-extrabold text-lc-text">横轴映射 (X-AXIS)</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">折线图与柱状图底部的横坐标变量来源。</div>
+                    <div class="flex gap-2">
+                      <select v-model="form.visualization.xAxis.field" class="ui-select flex-1 text-xs">
+                        <option value="">默认递增序列</option>
+                        <option v-for="f in availableVizFields" :key="f" :value="f">选用变量：{{ f }}</option>
+                      </select>
+                      <select
+                        v-if="form.visualization.xAxis.field === '' || form.visualization.xAxis.field"
+                        v-model="form.visualization.xAxis.format"
+                        class="ui-select w-30 shrink-0 text-xs"
+                      >
+                        <option value="index">排序索引</option>
+                        <option value="time">时间戳</option>
+                        <option value="value">纯数值</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col justify-end" v-if="form.visualization.type === 'scatter'">
+                    <label class="block text-xs font-extrabold text-lc-text">纵轴映射 (Y-AXIS)</label>
+                    <div class="text-[11px] text-lc-muted mt-1 mb-2.5">散点图专属纵坐标变量绑定。</div>
+                    <select v-model="form.visualization.yAxis.field" class="ui-select text-xs">
+                      <option value="">默认配置</option>
+                      <option v-for="f in availableVizFields" :key="f" :value="f">选用变量：{{ f }}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Series List -->
+                <div class="space-y-4 pt-5 border-t-2 border-lc-ink-subtle">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <label class="block text-xs font-extrabold text-lc-text">
+                        数据展示序列挂载 <span class="text-lc-vermilion">*</span>
+                      </label>
+                      <div class="text-[11px] text-lc-muted mt-0.5">
+                        配置要绘制的曲线、柱子或雷达角，并绑定步骤四的变量别名。
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      @click="addSeries"
+                      class="ui-btn ui-btn-primary text-xs py-1.5 px-3"
+                    >
+                      <Plus class="w-3.5 h-3.5" />
+                      <span>添加一个展示系列</span>
+                    </button>
+                  </div>
+
+                  <div
+                    v-if="form.visualization.series.length === 0"
+                    class="ui-card-recessed p-5 text-center text-xs text-lc-muted"
+                  >
+                    尚未挂载展示系列，点击右上角「添加一个展示系列」绑定输出变量。
+                  </div>
+
+                  <div
+                    v-for="(serie, idx) in form.visualization.series"
+                    :key="idx"
+                    class="ui-card-flat bg-lc-surface-alt p-4 grid grid-cols-1 @xl:grid-cols-12 gap-3 items-end"
+                  >
+                    <div class="@xl:col-span-4">
+                      <label class="block lc-kicker mb-1.5">变量结果</label>
+                      <select v-model="serie.field" class="ui-select text-xs py-2">
+                        <option value="">选择变量别名...</option>
+                        <option v-for="alias in availableAliases" :key="alias" :value="alias">{{ alias }}</option>
+                      </select>
+                    </div>
+
+                    <div class="@xl:col-span-4">
+                      <label class="block lc-kicker mb-1.5">图例展示文本</label>
+                      <input
+                        v-model="serie.name"
+                        type="text"
+                        class="ui-input text-xs py-2"
+                        placeholder="界面显示名称"
+                      />
+                    </div>
+
+                    <div class="@xl:col-span-2">
+                      <label class="block lc-kicker mb-1.5">雷达上限</label>
+                      <input
+                        v-model.number="serie.max"
+                        type="number"
+                        class="ui-input text-xs py-2 lc-tabular [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        placeholder="选填"
+                      />
+                    </div>
+
+                    <div class="@xl:col-span-2 flex items-center justify-between @xl:justify-end gap-2">
+                      <div class="flex flex-col items-center">
+                        <label class="block lc-kicker mb-1">色相</label>
+                        <div class="relative w-8 h-8 rounded-md overflow-hidden border-2 border-lc-ink lc-shadow-sm cursor-pointer">
+                          <input v-model="serie.color" type="color" class="absolute -top-2 -left-2 w-12 h-12 cursor-pointer" />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        @click="form.visualization.series.splice(idx, 1)"
+                        class="ui-btn-icon w-8 h-8 text-lc-vermilion hover:bg-lc-vermilion-soft mt-4"
+                        title="删除系列"
+                      >
+                        <Trash2 class="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+
+      <!-- PANE 2: Live Preview & Blueprint JSON Pane -->
+      <aside
+        v-if="showPreviewPane && form"
+        class="lg:w-[340px] xl:w-[360px] 2xl:w-[410px] shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-lc-ink bg-lc-surface flex flex-col overflow-hidden max-h-[46vh] lg:max-h-none"
+      >
+        <div class="lc-panel-header">
+          <div class="inline-flex items-center p-0.5 rounded-md bg-lc-recessed border-2 border-lc-ink gap-1">
+            <button
+              type="button"
+              @click="previewTab = 'preview'"
+              class="px-2.5 py-1 rounded-xs text-[11px] font-extrabold cursor-pointer transition-colors"
+              :class="previewTab === 'preview' ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'text-lc-muted hover:text-lc-text'"
+            >
+              实时预览
+            </button>
+            <button
+              type="button"
+              @click="previewTab = 'json'"
+              class="px-2.5 py-1 rounded-xs text-[11px] font-extrabold cursor-pointer transition-colors"
+              :class="previewTab === 'json' ? 'bg-lc-cobalt text-lc-cobalt-ink' : 'text-lc-muted hover:text-lc-text'"
+            >
+              JSON 蓝图
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              v-if="previewTab === 'preview'"
+              type="button"
+              @click="refreshPreview"
+              class="ui-btn-icon w-7 h-7"
+              title="重新渲染预览"
+            >
+              <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': previewLoading }" />
+            </button>
+            <button
+              v-else
+              type="button"
+              @click="copyLiveJson"
+              class="ui-btn text-[11px] py-1 px-2.5"
+            >
+              <ClipboardCopy class="w-3.5 h-3.5" />
+              <span>复制 JSON</span>
+            </button>
+          </div>
         </div>
-      </main>
+
+        <!-- TAB A: Live Chart Preview -->
+        <div v-if="previewTab === 'preview'" class="flex-1 overflow-y-auto ui-scrollbar p-4 flex flex-col gap-4">
+          <!-- Data Source Mode Toggle -->
+          <div class="flex items-center justify-between gap-2">
+            <span class="lc-kicker">PREVIEW SOURCE</span>
+            <div class="inline-flex items-center p-0.5 rounded-md bg-lc-recessed border-[1.5px] border-lc-ink gap-1">
+              <button
+                type="button"
+                @click="previewSource = 'mock'"
+                class="px-2 py-0.5 rounded-xs text-[10px] font-extrabold cursor-pointer"
+                :class="previewSource === 'mock' ? 'bg-lc-ochre text-lc-ochre-ink' : 'text-lc-muted hover:text-lc-text'"
+              >
+                模拟样本
+              </button>
+              <button
+                type="button"
+                @click="previewSource = 'live'"
+                :disabled="!canUseLiveData"
+                class="px-2 py-0.5 rounded-xs text-[10px] font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                :class="previewSource === 'live' ? 'bg-lc-sage text-lc-sage-ink' : 'text-lc-muted hover:text-lc-text'"
+                :title="canUseLiveData ? '使用当前玩家真实战绩库运行查询' : '请先选择/连接玩家后使用真实数据'"
+              >
+                真实数据
+              </button>
+            </div>
+          </div>
+
+          <!-- Readiness Checklist -->
+          <div class="grid grid-cols-4 gap-1.5">
+            <div
+              class="px-2 py-1.5 rounded-md border-[1.5px] text-center text-[10px] font-extrabold"
+              :class="readiness.id ? 'bg-lc-sage-soft border-lc-sage text-lc-sage' : 'bg-lc-recessed border-lc-ink-subtle text-lc-muted'"
+            >
+              标识 {{ readiness.id ? '✓' : '·' }}
+            </div>
+            <div
+              class="px-2 py-1.5 rounded-md border-[1.5px] text-center text-[10px] font-extrabold"
+              :class="readiness.name ? 'bg-lc-sage-soft border-lc-sage text-lc-sage' : 'bg-lc-recessed border-lc-ink-subtle text-lc-muted'"
+            >
+              标题 {{ readiness.name ? '✓' : '·' }}
+            </div>
+            <div
+              class="px-2 py-1.5 rounded-md border-[1.5px] text-center text-[10px] font-extrabold"
+              :class="readiness.metrics ? 'bg-lc-sage-soft border-lc-sage text-lc-sage' : 'bg-lc-recessed border-lc-ink-subtle text-lc-muted'"
+            >
+              指标 {{ readiness.metrics ? '✓' : '·' }}
+            </div>
+            <div
+              class="px-2 py-1.5 rounded-md border-[1.5px] text-center text-[10px] font-extrabold"
+              :class="readiness.series ? 'bg-lc-sage-soft border-lc-sage text-lc-sage' : 'bg-lc-recessed border-lc-ink-subtle text-lc-muted'"
+            >
+              系列 {{ readiness.series ? '✓' : '·' }}
+            </div>
+          </div>
+
+          <!-- Live Framed Preview Panel -->
+          <div class="ui-card-flat overflow-hidden flex flex-col">
+            <div class="px-3.5 py-2.5 bg-lc-surface-alt border-b-[1.5px] border-lc-ink flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-black text-lc-text truncate">
+                  {{ form.manifest.name || '未命名图表预览' }}
+                </div>
+                <div class="text-[10px] text-lc-muted truncate">
+                  {{ form.manifest.description || '实时草稿渲染画布' }}
+                </div>
+              </div>
+              <span class="lc-badge lc-badge-cobalt shrink-0">{{ form.visualization.type }}</span>
+            </div>
+
+            <div class="relative h-64 w-full bg-lc-surface p-3 overflow-hidden">
+              <div
+                v-if="previewLoading"
+                class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-lc-muted bg-lc-surface"
+              >
+                <RefreshCw class="w-5 h-5 animate-spin text-lc-cobalt" />
+                <span class="text-xs font-bold">正在编译渲染预览...</span>
+              </div>
+
+              <div
+                v-else-if="previewError"
+                class="absolute inset-0 p-4 flex flex-col items-center justify-center text-center gap-2"
+              >
+                <AlertCircle class="w-7 h-7 text-lc-vermilion" />
+                <span class="text-xs font-black text-lc-vermilion">预览渲染异常</span>
+                <span class="text-[11px] text-lc-muted break-all leading-relaxed">{{ previewError }}</span>
+              </div>
+
+              <template v-else-if="previewResult">
+                <BaseChart v-if="previewResult.isEcharts" :option="previewResult.option" />
+
+                <div
+                  v-else-if="previewResult.type === 'stat-card' && previewResult.data"
+                  class="grid grid-cols-2 gap-2.5 h-full content-start overflow-y-auto ui-scrollbar"
+                >
+                  <template v-for="(pd, pIdx) in previewResult.data" :key="pIdx">
+                    <div
+                      v-for="(st, sIdx) in pd.stats"
+                      :key="`${pIdx}-${sIdx}`"
+                      class="ui-card-flat overflow-hidden flex flex-col justify-between min-h-20"
+                    >
+                      <div
+                        class="h-1.5 w-full border-b-[1.5px] border-lc-ink"
+                        :style="{ backgroundColor: harmonizeLigneClaireColor(st.color, undefined, Number(sIdx)) }"
+                      ></div>
+                      <div class="p-2.5">
+                        <div class="text-[10px] font-bold text-lc-muted truncate">{{ st.label || '指标' }}</div>
+                        <div
+                          class="text-xl font-black lc-tabular mt-1"
+                          :style="{ color: harmonizeLigneClaireColor(st.color, undefined, Number(sIdx)) }"
+                        >
+                          {{ st.value }}
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <div
+                  v-else-if="previewResult.type === 'list' && previewResult.data"
+                  class="flex flex-col gap-1.5 h-full overflow-y-auto ui-scrollbar"
+                >
+                  <template v-for="(pd, pIdx) in previewResult.data" :key="pIdx">
+                    <div
+                      v-for="(item, i) in pd.items"
+                      :key="`${pIdx}-${i}`"
+                      class="flex items-center justify-between px-3 py-2 rounded-md bg-lc-surface-alt border-[1.5px] border-lc-ink text-xs"
+                    >
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-5 h-5 rounded-xs bg-lc-ochre text-lc-ochre-ink border border-lc-ink flex items-center justify-center text-[10px] font-black lc-tabular shrink-0">
+                          {{ Number(i) + 1 }}
+                        </span>
+                        <span class="font-bold text-lc-text truncate">{{ item.name }}</span>
+                      </div>
+                      <span class="lc-tabular font-black text-lc-cobalt shrink-0">{{ item.value }}</span>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <div
+                v-else
+                class="absolute inset-0 p-5 flex flex-col items-center justify-center text-center gap-2 text-lc-muted"
+              >
+                <Code2 class="w-7 h-7 text-lc-ink-subtle" />
+                <span class="text-xs font-extrabold text-lc-text">等待绑定指标与展示系列</span>
+                <span class="text-[11px] leading-relaxed">
+                  在步骤四添加提取指标，并在步骤五挂载至少一个展示系列后，此处将自动呈现图表预览。
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Blueprint Spec Readout -->
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="ui-card-recessed p-2.5">
+              <div class="lc-kicker">ENTITY</div>
+              <div class="font-extrabold lc-tabular text-lc-text mt-1 truncate">{{ form.dataQuery.entity }}</div>
+            </div>
+            <div class="ui-card-recessed p-2.5">
+              <div class="lc-kicker">GRID SPAN</div>
+              <div class="font-extrabold lc-tabular text-lc-text mt-1">{{ form.layout.grid }}</div>
+            </div>
+            <div class="ui-card-recessed p-2.5">
+              <div class="lc-kicker">COMPARE MODE</div>
+              <div class="font-extrabold lc-tabular text-lc-text mt-1">{{ form.visualization.compareMode }}</div>
+            </div>
+            <div class="ui-card-recessed p-2.5">
+              <div class="lc-kicker">METRICS / SERIES</div>
+              <div class="font-extrabold lc-tabular text-lc-cobalt mt-1">
+                {{ form.dataQuery.metrics.length }} / {{ form.visualization.series.length }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB B: Live Blueprint JSON -->
+        <div v-else class="flex-1 overflow-hidden p-4 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between text-[11px] text-lc-muted">
+            <span class="lc-kicker">COMPILED MANIFEST OUTPUT</span>
+            <span class="lc-tabular font-bold">{{ liveJsonText.length }} chars</span>
+          </div>
+          <pre class="flex-1 overflow-auto ui-scrollbar rounded-lg border-2 border-lc-ink bg-lc-recessed p-3.5 text-[11px] lc-tabular text-lc-text leading-relaxed select-text">{{ liveJsonText }}</pre>
+        </div>
+      </aside>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, shallowRef, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Save, PencilRuler, FileBadge, LayoutTemplate, Filter, Database, PieChart, Check, X, ChevronDown, Trash2, Plus, Download, AlertCircle, CheckCircle2, Search } from 'lucide-vue-next';
+import {
+  ArrowLeft, Save, PencilRuler, FileBadge, LayoutTemplate, Filter, Database, PieChart,
+  Check, X, ChevronDown, Trash2, Plus, Download, AlertCircle, CheckCircle2, Search,
+  Eye, RefreshCw, ClipboardCopy, Code2
+} from 'lucide-vue-next';
 import { usePluginStore } from '../store/plugins';
+import { useUserStore } from '../store/user';
 import { QUEUE_TYPES, POSITION_TYPES } from '../constants/game-dict';
 import { METRICS_MAP } from '../constants/metrics';
 import { gameDataService } from '../core/services/game-data';
+import { dataProvider, type PlayerDataset } from '../core/providers';
+import { PluginEngine } from '../core/plugins/engine';
+import type { PluginConfig, RenderResult } from '../core/plugins/types';
+import { getLigneClaireChartPalette, harmonizeLigneClaireColor } from '../assets/ligne-claire';
+import BaseChart from '../components/ui/BaseChart.vue';
 
 const route = useRoute();
 const router = useRouter();
 const pluginStore = usePluginStore();
+const userStore = useUserStore();
 
 const isEditing = computed(() => !!route.params.id);
 
-const toast = ref({ show: false, message: '', type: 'success' });
-let toastTimer: any = null;
+const toast = ref({ show: false, message: '', type: 'success' as 'success' | 'error' });
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let previewDebounce: ReturnType<typeof setTimeout> | null = null;
 
 const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
   toast.value = { show: true, message: msg, type };
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toast.value.show = false; }, 3000);
 };
+
+onUnmounted(() => {
+  if (toastTimer) clearTimeout(toastTimer);
+  if (previewDebounce) clearTimeout(previewDebounce);
+});
 
 const sections = [
   { title: '基础身份信息', subtitle: '定义标识与命名描述' },
@@ -735,11 +1446,20 @@ const currentSection = ref(0);
 const sectionRefs = ref<HTMLElement[]>([]);
 const scrollContainer = ref<HTMLElement | null>(null);
 
+const showPreviewPane = ref(true);
+const previewTab = ref<'preview' | 'json'>('preview');
+const previewSource = ref<'mock' | 'live'>('mock');
+const previewLoading = ref(false);
+const previewError = ref<string | null>(null);
+const previewResult = shallowRef<RenderResult | null>(null);
+
+const canUseLiveData = computed(() => Boolean(dataProvider.isReady && userStore.currentViewPlayer?.puuid));
+
 const scrollToSection = (idx: number) => {
   currentSection.value = idx;
   if (sectionRefs.value[idx] && scrollContainer.value) {
     scrollContainer.value.scrollTo({
-      top: sectionRefs.value[idx].offsetTop - 30,
+      top: sectionRefs.value[idx].offsetTop - 20,
       behavior: 'smooth'
     });
   }
@@ -772,7 +1492,7 @@ const initForm = () => {
         clone.manifest.name = `${clone.manifest.name} (自定义副本)`;
         cloneWarning.value = true;
       }
-      
+
       if (!clone.manifest.version) clone.manifest.version = '1.0.0';
       if (!clone.manifest.author) clone.manifest.author = '';
       if (!clone.manifest.tags) clone.manifest.tags = [];
@@ -783,14 +1503,14 @@ const initForm = () => {
       if (!clone.visualization.xAxis) clone.visualization.xAxis = { field: '', format: 'index' };
       if (!clone.visualization.yAxis) clone.visualization.yAxis = { field: '' };
       if (!clone.visualization.compareMode) {
-         clone.visualization.compareMode = ['bar', 'pie', 'list'].includes(clone.visualization.type) ? 'aggregate' : 'overlay';
+        clone.visualization.compareMode = ['bar', 'pie', 'list'].includes(clone.visualization.type) ? 'aggregate' : 'overlay';
       }
       if (!clone.visualization.series) clone.visualization.series = [];
-      
+
       clone.dataQuery.metrics.forEach((m: any) => {
-          m._isFormula = !!m.expression;
+        m._isFormula = !!m.expression;
       });
-      
+
       form.value = clone;
       return;
     }
@@ -806,7 +1526,7 @@ const initForm = () => {
       metrics: [],
       sortBy: { field: '', direction: 'DESC' }
     },
-    visualization: { type: 'line', compareMode: 'overlay', categoryField: '', xAxis: {field:'', format:'index'}, yAxis: {field:''}, series: [] }
+    visualization: { type: 'line', compareMode: 'overlay', categoryField: '', xAxis: { field: '', format: 'index' }, yAxis: { field: '' }, series: [] }
   };
 };
 
@@ -836,17 +1556,15 @@ const toggleDropdown = (id: string) => {
   activeDropdown.value = activeDropdown.value === id ? null : id;
 };
 
-// 【核心逻辑】监听实体切换，智能清除不匹配的独立条件，防止生成死数据
 watch(() => form.value?.dataQuery?.entity, (newEntity) => {
-    if (!form.value) return;
-    if (newEntity !== 'match_items') delete form.value.dataQuery.filters.itemId;
-    if (newEntity !== 'match_augments') delete form.value.dataQuery.filters.augmentId;
+  if (!form.value) return;
+  if (newEntity !== 'match_items') delete form.value.dataQuery.filters.itemId;
+  if (newEntity !== 'match_augments') delete form.value.dataQuery.filters.augmentId;
 });
 
 onMounted(async () => {
   initForm();
   try {
-    // 接入全局 gameDataService，复用同一套严谨的数据源
     await gameDataService.init();
     championList.value = gameDataService.getChampionList();
     itemList.value = gameDataService.getItemList();
@@ -854,6 +1572,7 @@ onMounted(async () => {
   } catch (e) {
     console.error('获取底层字典列表失败', e);
   }
+  refreshPreview();
 });
 
 const getChampionData = (id: number) => championList.value.find(c => c.id === id);
@@ -891,6 +1610,22 @@ const availableVizFields = computed(() => {
   return [...groups, ...availableAliases.value];
 });
 
+const readiness = computed(() => {
+  if (!form.value) return { id: false, name: false, metrics: false, series: false };
+  const hasMetrics =
+    form.value.dataQuery.metrics.length > 0 &&
+    form.value.dataQuery.metrics.every((m: any) => ((m._isFormula && !!m.expression) || (!m._isFormula && !!m.field)) && !!m.alias);
+  const hasSeries =
+    form.value.visualization.series.length > 0 &&
+    form.value.visualization.series.some((s: any) => !!s.field);
+  return {
+    id: Boolean(form.value.manifest.id?.trim()),
+    name: Boolean(form.value.manifest.name?.trim()),
+    metrics: hasMetrics,
+    series: hasSeries,
+  };
+});
+
 const addTag = () => {
   const val = tagInput.value.trim();
   if (val && !form.value.manifest.tags.includes(val)) {
@@ -909,7 +1644,7 @@ const getArrayVal = (target: any, isStringArr = false) => {
 const toggleArrayItem = (path: 'queueId' | 'position' | 'championId' | 'itemId' | 'augmentId' | 'groupBy', val: any, isGroup = false) => {
   const targetObj = isGroup ? form.value.dataQuery : form.value.dataQuery.filters;
   let arr = getArrayVal(targetObj[path], typeof val === 'string');
-  
+
   const idx = arr.indexOf(val);
   if (idx > -1) arr.splice(idx, 1);
   else arr.push(val);
@@ -920,11 +1655,16 @@ const toggleArrayItem = (path: 'queueId' | 'position' | 'championId' | 'itemId' 
 };
 
 const addMetric = () => form.value.dataQuery.metrics.push({ field: '', expression: '', aggregate: '', alias: '', _isFormula: false });
-const addSeries = () => form.value.visualization.series.push({ field: '', name: '', color: '#10b981', max: null });
+
+const addSeries = () => {
+  const palette = getLigneClaireChartPalette();
+  const nextColor = palette[form.value.visualization.series.length % palette.length] || '#2558A8';
+  form.value.visualization.series.push({ field: '', name: '', color: nextColor, max: null });
+};
 
 const getCleanedForm = () => {
   const final = JSON.parse(JSON.stringify(form.value));
-  
+
   if (!final.manifest.author) delete final.manifest.author;
   if (!final.manifest.description) delete final.manifest.description;
   if (!final.manifest.tags || final.manifest.tags.length === 0) delete final.manifest.tags;
@@ -938,11 +1678,11 @@ const getCleanedForm = () => {
   final.dataQuery.metrics.forEach((m: any) => {
     const isFormula = m._isFormula;
     delete m._isFormula;
-    
+
     if (isFormula) {
-        delete m.field;
+      delete m.field;
     } else {
-        delete m.expression;
+      delete m.expression;
     }
 
     if (!m.aggregate || m.aggregate === '') {
@@ -951,29 +1691,182 @@ const getCleanedForm = () => {
   });
 
   if (!final.visualization.categoryField) delete final.visualization.categoryField;
-  
+
   if (['line', 'bar', 'scatter'].includes(final.visualization.type)) {
-     if (!final.visualization.xAxis || !final.visualization.xAxis.field) delete final.visualization.xAxis;
-     if (final.visualization.type !== 'scatter' && (!final.visualization.yAxis || !final.visualization.yAxis.field)) {
-         delete final.visualization.yAxis;
-     }
+    if (!final.visualization.xAxis || !final.visualization.xAxis.field) delete final.visualization.xAxis;
+    if (final.visualization.type !== 'scatter' && (!final.visualization.yAxis || !final.visualization.yAxis.field)) {
+      delete final.visualization.yAxis;
+    }
   } else {
-     delete final.visualization.xAxis;
-     delete final.visualization.yAxis;
+    delete final.visualization.xAxis;
+    delete final.visualization.yAxis;
   }
 
-  final.visualization.series.forEach((s: any) => { 
-    if (s.max === null || s.max === '') delete s.max; 
+  final.visualization.series.forEach((s: any) => {
+    if (s.max === null || s.max === '') delete s.max;
   });
 
   return final;
 };
 
+const liveJsonText = computed(() => {
+  if (!form.value) return '{}';
+  try {
+    return JSON.stringify(getCleanedForm(), null, 2);
+  } catch {
+    return '{}';
+  }
+});
+
+const copyLiveJson = async () => {
+  try {
+    await navigator.clipboard.writeText(liveJsonText.value);
+    showToast('当前配置 JSON 已复制到剪贴板', 'success');
+  } catch {
+    showToast('复制失败，请手动选中复制', 'error');
+  }
+};
+
+const buildSyntheticDataset = (cfg: PluginConfig): PlayerDataset[] => {
+  const viz = cfg.visualization;
+  const validSeries = viz.series.filter((s) => Boolean(s.field));
+  const catField = viz.categoryField || cfg.dataQuery.groupBy?.[0] || '';
+  const now = Date.now();
+  const rows: Record<string, any>[] = [];
+
+  if (viz.type === 'stat-card' || viz.type === 'radar') {
+    const row: Record<string, any> = {};
+    validSeries.forEach((s, i) => {
+      const cap = s.max && s.max > 0 ? s.max : 100;
+      row[s.field] = Number((cap * (0.58 + ((i * 13) % 32) / 100)).toFixed(2));
+    });
+    rows.push(row);
+  } else if (viz.type === 'pie' || viz.type === 'list') {
+    const sampleCats =
+      catField === 'position'
+        ? ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY']
+        : catField === 'queue_id'
+          ? [420, 440, 450, 400, 1700]
+          : ['样本 A', '样本 B', '样本 C', '样本 D', '样本 E'];
+    const sampleVals = [86, 68, 54, 41, 29];
+    sampleCats.forEach((cat, idx) => {
+      const row: Record<string, any> = {};
+      if (catField) row[catField] = cat;
+      validSeries.forEach((s, si) => {
+        row[s.field] = Math.max(5, sampleVals[idx] - si * 7);
+      });
+      rows.push(row);
+    });
+  } else {
+    const count = 8;
+    const xField = viz.xAxis?.field;
+    const yField = viz.yAxis?.field;
+    for (let i = 0; i < count; i++) {
+      const row: Record<string, any> = {};
+      if (xField) {
+        row[xField] = viz.xAxis?.format === 'time' ? now - (count - i) * 3600_000 * 6 : 20 + i * 11;
+      }
+      if (yField) {
+        row[yField] = 35 + ((i * 19 + 13) % 55);
+      }
+      if (catField && !row[catField]) {
+        row[catField] = `样本 #${i + 1}`;
+      }
+      validSeries.forEach((s, si) => {
+        const wave = Math.round(52 + Math.sin(i * 0.9 + si * 1.4) * 24 + si * 12);
+        row[s.field] = wave;
+      });
+      rows.push(row);
+    }
+  }
+
+  return [
+    {
+      player: {
+        puuid: 'preview',
+        gameName: userStore.currentViewPlayer?.gameName || '示例召唤师',
+      },
+      rows,
+    },
+  ];
+};
+
+const refreshPreview = async () => {
+  if (!form.value || !showPreviewPane.value) return;
+  previewError.value = null;
+
+  const cleaned = getCleanedForm() as PluginConfig;
+  const hasValidSeries =
+    cleaned.visualization.series.length > 0 &&
+    cleaned.visualization.series.every((s) => Boolean(s.field));
+
+  if (cleaned.visualization.type === 'scatter') {
+    if (!cleaned.visualization.xAxis?.field || !cleaned.visualization.yAxis?.field) {
+      previewResult.value = null;
+      return;
+    }
+  } else if (!hasValidSeries) {
+    previewResult.value = null;
+    return;
+  }
+
+  if (previewSource.value === 'live' && canUseLiveData.value && userStore.currentViewPlayer) {
+    if (!readiness.value.metrics) {
+      previewResult.value = null;
+      return;
+    }
+    previewLoading.value = true;
+    try {
+      const outcome = await PluginEngine.renderPlugin(cleaned, [
+        {
+          puuid: userStore.currentViewPlayer.puuid,
+          gameName: userStore.currentViewPlayer.gameName,
+        },
+      ]);
+      if (outcome.status === 'ok') {
+        previewResult.value = outcome.result;
+      } else if (outcome.status === 'error') {
+        previewResult.value = null;
+        previewError.value = outcome.message;
+      } else {
+        previewResult.value = null;
+        previewError.value = '当前玩家战绩库中暂无符合筛选条件的真实记录，可切换「模拟样本」查看版式效果';
+      }
+    } catch (err: any) {
+      previewResult.value = null;
+      previewError.value = err?.message || '真实数据查询失败';
+    } finally {
+      previewLoading.value = false;
+    }
+    return;
+  }
+
+  // Synthetic mock preview
+  try {
+    const mockDatasets = buildSyntheticDataset(cleaned);
+    previewResult.value = PluginEngine.buildVisualizationFromDatasets(cleaned, mockDatasets);
+  } catch (err: any) {
+    previewResult.value = null;
+    previewError.value = err?.message || '草稿结构暂无法生成预览';
+  }
+};
+
+watch(
+  [form, previewSource, showPreviewPane],
+  () => {
+    if (previewDebounce) clearTimeout(previewDebounce);
+    previewDebounce = setTimeout(() => {
+      refreshPreview();
+    }, 320);
+  },
+  { deep: true }
+);
+
 const goBack = () => router.push('/plugins');
 
 const exportJson = async () => {
   if (!form.value.manifest.id) {
-    showToast("请至少先填写图表唯一标识！", "error");
+    showToast('请至少先填写图表唯一标识！', 'error');
     return;
   }
   const cleanData = getCleanedForm();
@@ -991,22 +1884,22 @@ const exportJson = async () => {
       const writable = await handle.createWritable();
       await writable.write(jsonString);
       await writable.close();
-      showToast("图表 JSON 文件已成功保存！", "success");
+      showToast('图表 JSON 文件已成功保存！', 'success');
     } else {
       const blob = new Blob([jsonString], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `${cleanData.manifest.id}.json`;
-      document.body.appendChild(a); 
+      document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast("文件下载请求已发出！", "success");
+      showToast('文件下载请求已发出！', 'success');
     }
   } catch (err: any) {
     if (err.name !== 'AbortError') {
-      showToast("保存失败，请检查文件权限或重试", "error");
+      showToast('保存失败，请检查文件权限或重试', 'error');
       console.error('File saving failed:', err);
     }
   }
@@ -1014,20 +1907,20 @@ const exportJson = async () => {
 
 const savePlugin = async () => {
   if (!form.value.manifest.id || !form.value.manifest.name) {
-    showToast("唯一标识符和图表展示标题为必填项！", "error");
+    showToast('唯一标识符和图表展示标题为必填项！', 'error');
     return;
   }
-  
+
   const invalidMetrics = form.value.dataQuery.metrics.some((m: any) => {
-      const hasSource = (m._isFormula && !!m.expression) || (!m._isFormula && !!m.field);
-      return !hasSource || !m.alias;
+    const hasSource = (m._isFormula && !!m.expression) || (!m._isFormula && !!m.field);
+    return !hasSource || !m.alias;
   });
-  
+
   if (invalidMetrics) {
-    showToast("存在未填写的核心指标映射公式，请检查步骤四！", "error");
+    showToast('存在未填写的核心指标映射公式，请检查步骤四！', 'error');
     return;
   }
-  
+
   const final = getCleanedForm();
   await pluginStore.saveEditedPlugin(final, true);
   router.push('/plugins');
@@ -1037,12 +1930,12 @@ const savePlugin = async () => {
 <style scoped>
 .toast-fade-enter-active,
 .toast-fade-leave-active {
-  transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .toast-fade-enter-from,
 .toast-fade-leave-to {
   opacity: 0;
-  transform: translateX(-50%) translateY(-20px) !important;
+  transform: translateX(-50%) translateY(-16px) !important;
 }
 .toast-fade-enter-to,
 .toast-fade-leave-from {

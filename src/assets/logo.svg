@@ -1,36 +1,78 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-        <!-- 核心渐变：深邃的靛蓝到紫罗兰色 -->
-        <linearGradient id="core-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#6366f1" />
-            <stop offset="100%" stop-color="#3730a3" />
-        </linearGradient>
+  <!-- Outer archival ivory medallion -->
+  <circle cx="256" cy="256" r="230" fill="#FFFDF8" stroke="#18181B" stroke-width="14" />
 
-        <!-- 主轨道渐变：亮天蓝平滑过渡到靛蓝 -->
-        <linearGradient id="orbit-main-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#0ea5e9" />
-            <stop offset="50%" stop-color="#3b82f6" />
-            <stop offset="100%" stop-color="#6366f1" />
-        </linearGradient>
+  <!-- Recessed drafting scale band -->
+  <circle cx="256" cy="256" r="196" fill="#F4EFE4" stroke="#18181B" stroke-width="12" />
 
-        <!-- 外围副轨渐变：清澈的天空蓝 -->
-        <linearGradient id="orbit-sub-grad" x1="100%" y1="100%" x2="0%" y2="0%">
-            <stop offset="0%" stop-color="#38bdf8" />
-            <stop offset="100%" stop-color="#818cf8" />
-        </linearGradient>
-    </defs>
+  <!-- Cardinal & diagonal clockwork index ticks -->
+  <g stroke="#18181B" stroke-linecap="butt">
+    <line x1="256" y1="26" x2="256" y2="60" stroke-width="14" />
+    <line x1="256" y1="452" x2="256" y2="486" stroke-width="14" />
+    <line x1="26" y1="256" x2="60" y2="256" stroke-width="14" />
+    <line x1="452" y1="256" x2="486" y2="256" stroke-width="14" />
 
-    <!-- === 外围副轨 (代表观测与边界) === -->
-    <!-- 半径 220, 周长 1382 -->
-    <circle cx="256" cy="256" r="220" stroke="url(#orbit-sub-grad)" stroke-width="12"
-        stroke-linecap="round" stroke-dasharray="450 933" transform="rotate(130 256 256)"
-        opacity="0.9" />
+    <line x1="93.4" y1="93.4" x2="117.4" y2="117.4" stroke-width="10" />
+    <line x1="418.6" y1="93.4" x2="394.6" y2="117.4" stroke-width="10" />
+    <line x1="93.4" y1="418.6" x2="117.4" y2="394.6" stroke-width="10" />
+    <line x1="418.6" y1="418.6" x2="394.6" y2="394.6" stroke-width="10" />
+  </g>
 
-    <!-- === 粗主轨 (形成字母 O 的轮廓与数据流) === -->
-    <!-- 半径 150, 周长 942 -->
-    <circle cx="256" cy="256" r="150" stroke="url(#orbit-main-grad)" stroke-width="40"
-        stroke-linecap="round" stroke-dasharray="680 263" transform="rotate(-60 256 256)" />
+  <!-- Primary Cobalt Cerulean orbital ring (Orianna's Ball) -->
+  <circle cx="256" cy="256" r="160" fill="#2558A8" stroke="#18181B" stroke-width="14" />
 
-    <!-- === 中心数据核心 (纯粹的魔偶意象) === -->
-    <circle cx="256" cy="256" r="75" fill="url(#core-grad)" />
+  <!-- Interlocking Ochre Brass clockwork collar plates (East & West) -->
+  <path
+    d="M 391.7 171.2 A 160 160 0 0 1 391.7 340.8 L 351.0 315.4 A 112 112 0 0 0 351.0 196.6 Z"
+    fill="#D99429"
+    stroke="#18181B"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M 120.3 340.8 A 160 160 0 0 1 120.3 171.2 L 161.0 196.6 A 112 112 0 0 0 161.0 315.4 Z"
+    fill="#D99429"
+    stroke="#18181B"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+
+  <!-- Mechanical brass rivets -->
+  <circle cx="392" cy="256" r="10" fill="#18181B" />
+  <circle cx="120" cy="256" r="10" fill="#18181B" />
+
+  <!-- North Vermilion calibration diamond & South Ivory counterweight -->
+  <polygon
+    points="256,98 274,121 256,144 238,121"
+    fill="#D14932"
+    stroke="#18181B"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+  <polygon
+    points="256,368 272,391 256,414 240,391"
+    fill="#FFFDF8"
+    stroke="#18181B"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+
+  <!-- Ivory inner clockwork core plate -->
+  <circle cx="256" cy="256" r="112" fill="#FFFDF8" stroke="#18181B" stroke-width="14" />
+
+  <!-- Dashed inner escapement track -->
+  <circle
+    cx="256"
+    cy="256"
+    r="76"
+    fill="none"
+    stroke="#18181B"
+    stroke-width="10"
+    stroke-dasharray="30 22"
+    transform="rotate(-15 256 256)"
+  />
+
+  <!-- Central Ochre Brass clockwork eye -->
+  <circle cx="256" cy="256" r="44" fill="#D99429" stroke="#18181B" stroke-width="14" />
+  <circle cx="256" cy="256" r="16" fill="#18181B" />
 </svg>

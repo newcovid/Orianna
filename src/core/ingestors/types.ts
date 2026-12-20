@@ -16,7 +16,7 @@ export interface IngestorContext {
  */
 export interface MatchIngestor {
     readonly id: string;
-    connect(): Promise<IngestorContext>;
+    connect(options?: { silent?: boolean }): Promise<IngestorContext>;
     disconnect(): void;
     isConnected(): boolean;
     getContext(): IngestorContext | null;

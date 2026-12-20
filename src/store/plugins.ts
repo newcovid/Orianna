@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import type { PluginConfig } from '../core/plugins/types';
 import { dataProvider, type HubApiClient } from '../core/providers';
+import { syncOrchestrator } from '../core/services/sync-orchestrator';
 
 export type ExtendedPluginConfig = PluginConfig & { isCustom?: boolean };
 
@@ -107,8 +108,7 @@ export const usePluginStore = defineStore('plugins', () => {
         if (autoEnable && !activePluginIds.value.includes(plugin.manifest.id)) {
             activePluginIds.value.push(plugin.manifest.id);
             localStorage.setItem('orianna_active_plugins', JSON.stringify(activePluginIds.value));
-            const { useUserStore } = await import('./user');
-            useUserStore().smartSync();
+            void syncOrchestrator.smartSync();
         }
         return true;
     };
@@ -119,8 +119,7 @@ export const usePluginStore = defineStore('plugins', () => {
             activePluginIds.value.splice(index, 1);
         } else {
             activePluginIds.value.push(id);
-            const { useUserStore } = await import('./user');
-            useUserStore().smartSync();
+            void syncOrchestrator.smartSync();
         }
         localStorage.setItem('orianna_active_plugins', JSON.stringify(activePluginIds.value));
     };
@@ -143,6 +142,9 @@ export const usePluginStore = defineStore('plugins', () => {
     const activePlugins = computed(() => {
         return allPlugins.value.filter((p) => activePluginIds.value.includes(p.manifest.id));
     });
+
+    // Expose active plugins to `syncOrchestrator` without creating a circular import with `store/user.ts`.
+    syncOrchestrator.registerActivePluginsGetter(() => activePlugins.value);
 
     const syncFromCloud = async (client: HubApiClient): Promise<number> => {
         const cloudPlugins = await client.listCloudPlugins();

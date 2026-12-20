@@ -28,8 +28,52 @@ export interface SgpServersConfig {
     tencentServerSummonerInteroperability: string[];
 }
 
+const IS_DEV = import.meta.env.DEV;
+const FAST_FAIL_STATUS_CODES = new Set([400, 401, 403, 404]);
+const RETRY_BACKOFF_MS = [600, 1500, 3000];
+
+export class SgpHttpError extends Error {
+    public readonly statusCode: number;
+
+    constructor(statusCode: number, message: string) {
+        super(message);
+        this.name = 'SgpHttpError';
+        this.statusCode = statusCode;
+    }
+}
+
+function extractHttpStatus(error: unknown): number | null {
+    if (error instanceof SgpHttpError) return error.statusCode;
+    if (error && typeof error === 'object') {
+        const obj = error as Record<string, any>;
+        if (typeof obj.statusCode === 'number') return obj.statusCode;
+        if (typeof obj.status?.status_code === 'number') return obj.status.status_code;
+        if (typeof obj.response?.status === 'number') return obj.response.status;
+    }
+    const text = error instanceof Error ? error.message : String(error ?? '');
+    const match = text.match(/HTTP\s*(?:状态异常\s*)?(\d{3})\b/i);
+    if (match) {
+        const code = Number(match[1]);
+        if (code >= 100 && code <= 599) return code;
+    }
+    return null;
+}
+
+function isRetryableStatus(statusCode: number | null): boolean {
+    if (statusCode === null) return true; // Network / timeout / transport error
+    if (FAST_FAIL_STATUS_CODES.has(statusCode)) return false;
+    return statusCode === 429 || statusCode >= 500;
+}
+
 export class LeagueSgpApi {
     static USER_AGENT = 'LeagueOfLegendsClient/26.24.1 (rcp-be-lol-match-history)';
+
+    static setClientVersion(version: string) {
+        const clean = (version || '').trim();
+        if (/^\d+\.\d+(?:\.\d+)?$/.test(clean)) {
+            LeagueSgpApi.USER_AGENT = `LeagueOfLegendsClient/${clean} (rcp-be-lol-match-history)`;
+        }
+    }
 
     private _sgpServerConfig: SgpServersConfig = {
         version: 0, lastUpdate: 0, servers: {}, serverNames: {},
@@ -81,8 +125,12 @@ export class LeagueSgpApi {
     }
 
     private async _request<T>(
-        method: string, baseURL: string, endpoint: string, token: string,
-        options?: { params?: Record<string, any>, body?: any }, retries = 3
+        method: string,
+        baseURL: string,
+        endpoint: string,
+        token: string,
+        options?: { params?: Record<string, any>; body?: any },
+        retries = RETRY_BACKOFF_MS.length
     ): Promise<{ data: T }> {
         const url = new URL(baseURL + endpoint);
 
@@ -92,9 +140,13 @@ export class LeagueSgpApi {
             });
         }
 
-        for (let i = 0; i < retries; i++) {
+        const maxAttempts = Math.max(1, retries + 1);
+
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
             try {
-                console.debug(`[Orianna Debug] [SGP Internal Route] ${method} ${url.toString()}`);
+                if (IS_DEV) {
+                    console.debug(`[Orianna Debug] [SGP Internal Route] ${method} ${url.toString()}`);
+                }
 
                 const headers: Record<string, string> = {
                     'Authorization': `Bearer ${token}`,
@@ -104,7 +156,9 @@ export class LeagueSgpApi {
                 };
 
                 const fetchOptions = {
-                    method, url: url.toString(), headers,
+                    method,
+                    url: url.toString(),
+                    headers,
                     body: options?.body ? JSON.stringify(options.body) : null
                 };
 
@@ -113,15 +167,42 @@ export class LeagueSgpApi {
                 let data: any;
                 try { data = JSON.parse(responseStr); } catch { data = responseStr; }
 
-                if (data && data.status && (data.status.status_code === 403 || data.status.status_code === 401 || data.status.status_code === 400)) {
-                    throw new Error(`HTTP 状态异常 ${data.status.status_code}: ${JSON.stringify(data)}`);
+                const embeddedCode = data?.status?.status_code;
+                if (typeof embeddedCode === 'number' && embeddedCode >= 400) {
+                    throw new SgpHttpError(
+                        embeddedCode,
+                        `HTTP 状态异常 ${embeddedCode}: ${JSON.stringify(data)}`
+                    );
                 }
 
                 return { data };
             } catch (error: any) {
-                console.warn(`[Orianna Debug] [SGP Internal] 路由失败，准备重试 (尝试 ${i + 1}/${retries}):`, error.message || error);
-                if (i === retries - 1) throw error;
-                await new Promise(res => setTimeout(res, 1000));
+                const statusCode = extractHttpStatus(error);
+                const normalizedError =
+                    statusCode !== null && !(error instanceof SgpHttpError)
+                        ? new SgpHttpError(statusCode, error?.message || String(error))
+                        : error;
+
+                // Fast-fail immediately on 400 / 401 / 403 / 404 (e.g. expired JWT -> let ingestor refresh)
+                if (!isRetryableStatus(statusCode) || attempt >= maxAttempts - 1) {
+                    if (IS_DEV && statusCode !== null && FAST_FAIL_STATUS_CODES.has(statusCode)) {
+                        console.debug(
+                            `[Orianna Debug] [SGP Internal] 快速失败 HTTP ${statusCode}，跳过重试:`,
+                            normalizedError?.message || normalizedError
+                        );
+                    }
+                    throw normalizedError;
+                }
+
+                const delayMs =
+                    RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)] ?? 3000;
+                if (IS_DEV) {
+                    console.warn(
+                        `[Orianna Debug] [SGP Internal] 临时错误 (${statusCode ?? 'network'})，${delayMs}ms 后重试 (${attempt + 1}/${maxAttempts - 1}):`,
+                        normalizedError?.message || normalizedError
+                    );
+                }
+                await new Promise(res => setTimeout(res, delayMs));
             }
         }
         throw new Error("Unreachable");

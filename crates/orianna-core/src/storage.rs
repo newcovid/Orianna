@@ -216,7 +216,11 @@ impl OriannaDb {
              ON CONFLICT(platform_id, game_id) DO UPDATE SET
                 frame_interval = excluded.frame_interval,
                 summary_json = excluded.summary_json,
-                fetched_at = excluded.fetched_at",
+                fetched_at = excluded.fetched_at,
+                hub_synced_at = CASE
+                    WHEN match_timelines.summary_json != excluded.summary_json THEN NULL
+                    ELSE match_timelines.hub_synced_at
+                END",
             params![platform_id, game_id, timeline.frame_interval, summary_json, now],
         )?;
         Ok(())
@@ -310,26 +314,7 @@ impl OriannaDb {
                         end_of_game_result, ingest_source, teams_json
                  FROM matches WHERE platform_id = ?1 AND game_id = ?2",
                 params![platform_id, game_id],
-                |row| {
-                    let teams_str: String = row.get(12)?;
-                    let teams: Vec<TeamRecord> =
-                        serde_json::from_str(&teams_str).unwrap_or_default();
-                    Ok(MatchRecord {
-                        platform_id: row.get(0)?,
-                        game_id: row.get(1)?,
-                        game_creation: row.get(2)?,
-                        game_duration: row.get(3)?,
-                        game_mode: row.get(4)?,
-                        game_type: row.get(5)?,
-                        game_version: row.get(6)?,
-                        queue_id: row.get(7)?,
-                        map_id: row.get(8)?,
-                        season_id: row.get(9)?,
-                        end_of_game_result: row.get(10)?,
-                        ingest_source: row.get(11)?,
-                        teams,
-                    })
-                },
+                row_to_match_record,
             )
             .optional()?;
 
@@ -755,25 +740,7 @@ impl OriannaDb {
         )?;
 
         let matches: Vec<MatchRecord> = match_stmt
-            .query_map([], |row| {
-                let teams_str: String = row.get(12)?;
-                let teams: Vec<TeamRecord> = serde_json::from_str(&teams_str).unwrap_or_default();
-                Ok(MatchRecord {
-                    platform_id: row.get(0)?,
-                    game_id: row.get(1)?,
-                    game_creation: row.get(2)?,
-                    game_duration: row.get(3)?,
-                    game_mode: row.get(4)?,
-                    game_type: row.get(5)?,
-                    game_version: row.get(6)?,
-                    queue_id: row.get(7)?,
-                    map_id: row.get(8)?,
-                    season_id: row.get(9)?,
-                    end_of_game_result: row.get(10)?,
-                    ingest_source: row.get(11)?,
-                    teams,
-                })
-            })?
+            .query_map([], row_to_match_record)?
             .collect::<Result<Vec<_>, _>>()?;
 
         let select_cols = all_participant_column_list();
@@ -941,6 +908,192 @@ impl OriannaDb {
             "不支持的备份 JSON 格式（既非 v2 bundle 也非 v1 数组）".into(),
         ))
     }
+
+    /// List up to `limit` newest matches whose `hub_synced_at IS NULL`, hydrated with all
+    /// participant rows into canonical `MatchBundle`s ready for Hub ingestion.
+    pub fn list_unsynced_matches(&self, limit: usize) -> CoreResult<Vec<MatchBundle>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let limit_i64 = limit.min(i64::MAX as usize) as i64;
+        let mut match_stmt = conn.prepare(
+            "SELECT platform_id, game_id, game_creation, game_duration, game_mode,
+                    game_type, game_version, queue_id, map_id, season_id,
+                    end_of_game_result, ingest_source, teams_json
+             FROM matches
+             WHERE hub_synced_at IS NULL
+             ORDER BY game_creation DESC
+             LIMIT ?1",
+        )?;
+
+        let matches: Vec<MatchRecord> = match_stmt
+            .query_map(params![limit_i64], row_to_match_record)?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let select_cols = all_participant_column_list();
+        let mut part_stmt = conn.prepare(&format!(
+            "SELECT {} FROM match_participants WHERE platform_id = ?1 AND game_id = ?2 \
+             ORDER BY team_id ASC, participant_id ASC",
+            select_cols
+        ))?;
+
+        let mut bundles = Vec::with_capacity(matches.len());
+        for m in matches {
+            let participants = part_stmt
+                .query_map(params![&m.platform_id, m.game_id], row_to_participant)?
+                .collect::<Result<Vec<_>, _>>()?;
+            bundles.push(MatchBundle {
+                match_info: m,
+                participants,
+            });
+        }
+
+        Ok(bundles)
+    }
+
+    /// Mark a batch of `(platform_id, game_id)` matches as synced to Orianna Hub.
+    pub fn mark_matches_hub_synced(&self, keys: &[(String, i64)]) -> CoreResult<usize> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let now = now_unix_secs();
+        let mut updated = 0usize;
+        {
+            let mut stmt = tx.prepare_cached(
+                "UPDATE matches SET hub_synced_at = ?1 WHERE platform_id = ?2 AND game_id = ?3",
+            )?;
+            for (platform_id, game_id) in keys {
+                updated += stmt.execute(params![now, platform_id, game_id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// List up to `limit` unsynced timelines (`hub_synced_at IS NULL`), prioritizing those whose
+    /// parent match has already been synced to Hub and newest matches first.
+    pub fn list_unsynced_timelines(
+        &self,
+        limit: usize,
+    ) -> CoreResult<Vec<(String, i64, TimelineSummary)>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let limit_i64 = limit.min(i64::MAX as usize) as i64;
+        let mut stmt = conn.prepare(
+            "SELECT mt.platform_id, mt.game_id, mt.summary_json
+             FROM match_timelines mt
+             LEFT JOIN matches m
+               ON m.platform_id = mt.platform_id AND m.game_id = mt.game_id
+             WHERE mt.hub_synced_at IS NULL
+             ORDER BY (m.hub_synced_at IS NOT NULL) DESC,
+                      COALESCE(m.game_creation, 0) DESC,
+                      mt.fetched_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit_i64], |row| {
+            let platform_id: String = row.get(0)?;
+            let game_id: i64 = row.get(1)?;
+            let summary_json: String = row.get(2)?;
+            Ok((platform_id, game_id, summary_json))
+        })?;
+
+        let mut out = Vec::new();
+        for item in rows {
+            let (platform_id, game_id, raw) = item?;
+            let summary: TimelineSummary = serde_json::from_str(&raw)?;
+            out.push((platform_id, game_id, summary));
+        }
+        Ok(out)
+    }
+
+    /// List up to `limit` unsynced timelines whose parent match has already been marked
+    /// `hub_synced_at IS NOT NULL`, avoiding foreign-key failures during incremental Hub flush.
+    pub fn list_ready_unsynced_timelines(
+        &self,
+        limit: usize,
+    ) -> CoreResult<Vec<(String, i64, TimelineSummary)>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let limit_i64 = limit.min(i64::MAX as usize) as i64;
+        let mut stmt = conn.prepare(
+            "SELECT mt.platform_id, mt.game_id, mt.summary_json
+             FROM match_timelines mt
+             INNER JOIN matches m
+               ON m.platform_id = mt.platform_id AND m.game_id = mt.game_id
+             WHERE mt.hub_synced_at IS NULL
+               AND m.hub_synced_at IS NOT NULL
+             ORDER BY m.game_creation DESC, mt.fetched_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit_i64], |row| {
+            let platform_id: String = row.get(0)?;
+            let game_id: i64 = row.get(1)?;
+            let summary_json: String = row.get(2)?;
+            Ok((platform_id, game_id, summary_json))
+        })?;
+
+        let mut out = Vec::new();
+        for item in rows {
+            let (platform_id, game_id, raw) = item?;
+            let summary: TimelineSummary = serde_json::from_str(&raw)?;
+            out.push((platform_id, game_id, summary));
+        }
+        Ok(out)
+    }
+
+    /// Mark a single timeline `(platform_id, game_id)` as synced to Orianna Hub.
+    pub fn mark_timeline_hub_synced(&self, platform_id: &str, game_id: i64) -> CoreResult<()> {
+        let conn = self.lock()?;
+        let now = now_unix_secs();
+        conn.execute(
+            "UPDATE match_timelines SET hub_synced_at = ?1 WHERE platform_id = ?2 AND game_id = ?3",
+            params![now, platform_id, game_id],
+        )?;
+        Ok(())
+    }
+
+    /// Return `(unsynced_matches, unsynced_timelines)` counts pending Orianna Hub upload.
+    pub fn count_unsynced_hub(&self) -> CoreResult<(u64, u64)> {
+        let conn = self.lock()?;
+        let unsynced_matches: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM matches WHERE hub_synced_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        let unsynced_timelines: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM match_timelines WHERE hub_synced_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok((unsynced_matches.max(0) as u64, unsynced_timelines.max(0) as u64))
+    }
+}
+
+fn row_to_match_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<MatchRecord> {
+    let teams_str: String = row.get(12)?;
+    let teams: Vec<TeamRecord> = serde_json::from_str(&teams_str).unwrap_or_default();
+    Ok(MatchRecord {
+        platform_id: row.get(0)?,
+        game_id: row.get(1)?,
+        game_creation: row.get(2)?,
+        game_duration: row.get(3)?,
+        game_mode: row.get(4)?,
+        game_type: row.get(5)?,
+        game_version: row.get(6)?,
+        queue_id: row.get(7)?,
+        map_id: row.get(8)?,
+        season_id: row.get(9)?,
+        end_of_game_result: row.get(10)?,
+        ingest_source: row.get(11)?,
+        teams,
+    })
 }
 
 fn all_participant_column_list() -> String {

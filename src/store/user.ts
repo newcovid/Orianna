@@ -3,6 +3,8 @@ import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { matchIngestor } from '../core/ingestors';
 import { syncService } from '../core/services/sync';
+import { syncOrchestrator } from '../core/services/sync-orchestrator';
+import { cloudSyncService } from '../core/services/cloud-sync';
 import {
     dataProvider,
     getHubProvider,
@@ -34,7 +36,6 @@ export const useUserStore = defineStore('user', () => {
 
     const activeTasks = ref(0);
     const isSyncing = ref(false);
-    const syncingPlayers = new Set<string>();
 
     const incrementTask = () => {
         activeTasks.value++;
@@ -55,7 +56,6 @@ export const useUserStore = defineStore('user', () => {
     const currentViewPlayer = ref<AppPlayer | null>(null);
     const comparePool = ref<AppPlayer[]>([]);
     const friendsList = ref<AppPlayer[]>([]);
-    const catchupCooldowns = ref<Record<string, number>>({});
 
     const cachedPlayer = localStorage.getItem(VIEW_PLAYER_STORAGE_KEY);
     if (cachedPlayer) {
@@ -95,16 +95,28 @@ export const useUserStore = defineStore('user', () => {
         { deep: true }
     );
 
-    const initConnection = async () => {
+    const setDisconnected = () => {
+        matchIngestor.disconnect();
+        syncService.isInitialized = false;
+        isLcuConnected.value = false;
+        localPlayer.value = null;
+        friendsList.value = [];
+    };
+
+    const initConnection = async (options?: { silent?: boolean }): Promise<boolean> => {
         if (isHubMode.value) {
             await initHubPortal();
-            return;
+            return Boolean(hubUser.value);
         }
+        const silent = Boolean(options?.silent);
         try {
-            const ctx = await matchIngestor.connect();
+            const ctx = await matchIngestor.connect({ silent });
             isLcuConnected.value = true;
 
             const rawSummoner = await matchIngestor.getCurrentSummoner();
+            if (!rawSummoner || typeof rawSummoner.puuid !== 'string' || !rawSummoner.puuid) {
+                throw new Error(rawSummoner?.message || '客户端尚未登录完成，暂未获取到召唤师信息');
+            }
             const me: AppPlayer = {
                 puuid: rawSummoner.puuid,
                 gameName: rawSummoner.gameName || rawSummoner.displayName,
@@ -122,12 +134,18 @@ export const useUserStore = defineStore('user', () => {
                 currentViewPlayer.value = me;
             }
 
-            fetchFriends();
-            smartSync(false, currentViewPlayer.value.puuid);
+            void fetchFriends();
+            void smartSync(false, currentViewPlayer.value.puuid);
+            return true;
         } catch (error) {
-            console.error('LCU 连接失败，请确保英雄联盟客户端已启动', error);
+            if (!silent) {
+                console.error('LCU 连接失败，请确保英雄联盟客户端已启动', error);
+            }
+            matchIngestor.disconnect();
+            syncService.isInitialized = false;
             isLcuConnected.value = false;
             localPlayer.value = null;
+            return false;
         }
     };
 
@@ -290,7 +308,7 @@ export const useUserStore = defineStore('user', () => {
 
             if (!comparePool.value.some((p) => p.puuid === newPlayer.puuid)) {
                 comparePool.value.push(newPlayer);
-                smartSync(false, newPlayer.puuid);
+                void smartSync(false, newPlayer.puuid);
             }
         } catch (err: any) {
             console.error('[Orianna] 手动添加玩家失败:', err);
@@ -302,7 +320,7 @@ export const useUserStore = defineStore('user', () => {
 
     const setViewPlayer = async (player: AppPlayer) => {
         currentViewPlayer.value = player;
-        smartSync(false, player.puuid);
+        void smartSync(false, player.puuid);
 
         if (!player.isLocal && isLcuConnected.value) {
             try {
@@ -346,23 +364,13 @@ export const useUserStore = defineStore('user', () => {
             comparePool.value.splice(idx, 1);
         } else {
             comparePool.value.push(player);
-            smartSync(false, player.puuid);
+            void smartSync(false, player.puuid);
         }
     };
 
     const isInComparePool = computed(() => (puuid: string) => {
         return comparePool.value.some((p) => p.puuid === puuid);
     });
-
-    const checkAllPluginsSatisfied = async (puuid: string, plugins: any[]) => {
-        for (const p of plugins) {
-            const limit = p.dataQuery?.filters?.limit;
-            if (!limit) continue;
-            const count = await dataProvider.countMatches(puuid, p.dataQuery.filters);
-            if (count < limit) return false;
-        }
-        return true;
-    };
 
     const getTargetSgpServerId = (puuid: string): string | undefined => {
         if (currentViewPlayer.value?.puuid === puuid) return currentViewPlayer.value.sgpServerId;
@@ -373,163 +381,38 @@ export const useUserStore = defineStore('user', () => {
         return undefined;
     };
 
-    const smartSync = async (force = false, targetPuuid?: string) => {
-        if (isHubMode.value) {
-            if (force) await refreshHubPlayers();
-            return;
-        }
-        const puuidToSync = targetPuuid || currentViewPlayer.value?.puuid;
-        if (!puuidToSync || !dataProvider.isReady || !isLcuConnected.value) return;
-        if (syncingPlayers.has(puuidToSync)) return;
+    // Register host adapters on `syncOrchestrator` so `store/user.ts` and `store/plugins.ts`
+    // remain completely decoupled with zero circular imports.
+    syncOrchestrator.registerUserHost({
+        isHubMode: () => isHubMode.value,
+        isLcuConnected: () => isLcuConnected.value,
+        getLocalPlayer: () => localPlayer.value,
+        getCurrentViewPlayer: () => currentViewPlayer.value,
+        getTargetSgpServerId,
+        refreshHubPlayers,
+        incrementTask,
+        decrementTask,
+        bumpDataVersion: () => {
+            dataVersion.value++;
+        },
+    });
 
-        syncingPlayers.add(puuidToSync);
-        incrementTask();
+    const smartSync = (force = false, targetPuuid?: string) =>
+        syncOrchestrator.smartSync(force, targetPuuid);
 
-        const targetSgpServerId = getTargetSgpServerId(puuidToSync);
+    const syncAfterGame = () => syncOrchestrator.syncAfterGame();
 
-        try {
-            const lastSync = catchupCooldowns.value[puuidToSync] || 0;
-
-            if (force || Date.now() - lastSync > 15_000) {
-                let offset = 0;
-                let keepFetching = true;
-                let attempts = 0;
-                while (keepFetching && attempts < 10) {
-                    attempts++;
-                    const result = await syncService.syncPlayerGames(
-                        puuidToSync,
-                        targetSgpServerId,
-                        offset,
-                        20
-                    );
-
-                    if (result.inserted > 0) dataVersion.value++;
-
-                    if (result.fetched > 0 && result.inserted === result.fetched) {
-                        offset += result.fetched;
-                    } else {
-                        keepFetching = false;
-                    }
-                }
-                catchupCooldowns.value[puuidToSync] = Date.now();
-            }
-
-            const { usePluginStore } = await import('./plugins');
-            const pluginStore = usePluginStore();
-            const activePlugins = pluginStore.activePlugins;
-
-            let currentOffset = await dataProvider.countMatches(puuidToSync);
-
-            let deepAttempts = 0;
-            while (deepAttempts < 50) {
-                const isSatisfied = await checkAllPluginsSatisfied(puuidToSync, activePlugins);
-                if (isSatisfied) break;
-
-                deepAttempts++;
-                const result = await syncService.syncPlayerGames(
-                    puuidToSync,
-                    targetSgpServerId,
-                    currentOffset,
-                    20
-                );
-                if (result.fetched === 0) break;
-
-                currentOffset += result.fetched;
-                if (result.inserted > 0) {
-                    dataVersion.value++;
-                }
-            }
-        } catch (err) {
-            console.error(`[Orianna SmartSync] 同步玩家 ${puuidToSync} 失败:`, err);
-        } finally {
-            syncingPlayers.delete(puuidToSync);
-            decrementTask();
-        }
-    };
-
-    /**
-     * Triggered by `gameflowService` right after a local match ends:
-     * properly uses task ref-counting, increments `dataVersion` so all charts/views refresh,
-     * and opportunistically prefetches the timeline for the just-finished game.
-     */
-    const syncAfterGame = async () => {
-        const local = localPlayer.value;
-        if (!local?.puuid || !dataProvider.isReady || !isLcuConnected.value) return;
-        if (syncingPlayers.has(local.puuid)) return;
-
-        syncingPlayers.add(local.puuid);
-        incrementTask();
-        try {
-            const result = await syncService.syncPlayerGames(
-                local.puuid,
-                local.sgpServerId,
-                0,
-                10
-            );
-            if (result.inserted > 0) {
-                dataVersion.value++;
-            }
-            const latestGame = result.gameIds[0];
-            if (latestGame) {
-                syncService
-                    .syncMatchTimeline(latestGame.platformId, latestGame.gameId)
-                    .catch((e) => console.warn('[Orianna] 局后时间线预拉失败:', e));
-            }
-        } finally {
-            syncingPlayers.delete(local.puuid);
-            decrementTask();
-        }
-    };
-
-    const fetchDeepGames = async (requiredTotal: number, targetPuuid?: string): Promise<boolean> => {
-        const puuidToSync = targetPuuid || currentViewPlayer.value?.puuid;
-        if (!puuidToSync || !dataProvider.isReady || !isLcuConnected.value) return false;
-        if (syncingPlayers.has(puuidToSync)) return false;
-
-        syncingPlayers.add(puuidToSync);
-        incrementTask();
-
-        const targetSgpServerId = getTargetSgpServerId(puuidToSync);
-        let isExhausted = false;
-
-        try {
-            let localCount = await dataProvider.countMatches(puuidToSync);
-            let currentOffset = localCount;
-
-            let deepAttempts = 0;
-            while (localCount < requiredTotal && deepAttempts < 20) {
-                deepAttempts++;
-                const result = await syncService.syncPlayerGames(
-                    puuidToSync,
-                    targetSgpServerId,
-                    currentOffset,
-                    20
-                );
-                if (result.fetched === 0) {
-                    isExhausted = true;
-                    break;
-                }
-                localCount += result.inserted;
-                currentOffset += result.fetched;
-                if (result.inserted > 0) dataVersion.value++;
-            }
-        } catch (err) {
-            console.error('[Orianna Sync] 分页深度同步失败', err);
-        } finally {
-            syncingPlayers.delete(puuidToSync);
-            decrementTask();
-        }
-
-        return isExhausted;
-    };
+    const fetchDeepGames = (requiredTotal: number, targetPuuid?: string) =>
+        syncOrchestrator.fetchDeepGames(requiredTotal, targetPuuid);
 
     const clearDatabase = async () => {
         if (!dataProvider.isReady || isSyncing.value) return;
         incrementTask();
         try {
             await dataProvider.clearAll();
-            catchupCooldowns.value = {};
+            syncOrchestrator.resetCooldowns();
             dataVersion.value++;
+            void cloudSyncService.refreshStatus();
         } catch (err) {
             console.error('[Orianna] 清空数据库发生错误', err);
         } finally {
@@ -586,6 +469,7 @@ export const useUserStore = defineStore('user', () => {
         try {
             const stats = await dataProvider.importJson(rawJson);
             dataVersion.value++;
+            cloudSyncService.scheduleAutoFlush(2000);
             return stats.participantsUpserted;
         } catch (err) {
             console.error('[Orianna DB] 导入装载失败:', err);
@@ -618,6 +502,7 @@ export const useUserStore = defineStore('user', () => {
         friendsList,
         isInComparePool,
         initConnection,
+        setDisconnected,
         initHubPortal,
         refreshHubPlayers,
         logoutHub,

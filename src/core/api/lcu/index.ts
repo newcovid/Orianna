@@ -1,29 +1,48 @@
 // src/core/api/lcu/index.ts
 import { invoke } from '@tauri-apps/api/core';
 
+const IS_DEV = import.meta.env.DEV;
+
 export interface LcuAuth {
     port: number;
     token: string;
     pid: number;
     region: string;
     rso_platform_id: string;
-    rc_port: number;     // [新增] 
-    rc_token: string;    // [新增]
+    rc_port: number;
+    rc_token: string;
+    source?: string;
+}
+
+export interface LcuRequestOptions {
+    silent?: boolean;
 }
 
 export class LeagueLcuApi {
     private auth: LcuAuth | null = null;
 
-    async connect(): Promise<LcuAuth> {
+    async connect(options?: LcuRequestOptions): Promise<LcuAuth> {
+        const silent = Boolean(options?.silent);
         try {
-            console.debug('[Orianna LCU] 正在呼叫 Rust 后端扫描游戏进程...');
+            if (IS_DEV && !silent) {
+                console.debug('[Orianna LCU] 正在呼叫 Rust 后端扫描游戏进程...');
+            }
             this.auth = await invoke<LcuAuth>('get_lcu_auth');
-            console.debug(`[Orianna LCU] 成功捕获进程! LCU端口: ${this.auth.port}, RC端口: ${this.auth.rc_port}`);
+            if (IS_DEV) {
+                console.debug(`[Orianna LCU] 成功捕获进程! LCU端口: ${this.auth.port}, RC端口: ${this.auth.rc_port}`);
+            }
             return this.auth;
         } catch (error) {
-            console.error('[Orianna LCU] 捕获进程失败:', error);
+            this.auth = null;
+            if (!silent && IS_DEV) {
+                console.error('[Orianna LCU] 捕获进程失败:', error);
+            }
             throw new Error(`无法连接到客户端进程: ${error}`);
         }
+    }
+
+    disconnect(): void {
+        this.auth = null;
     }
 
     get isConnected(): boolean {
@@ -35,12 +54,20 @@ export class LeagueLcuApi {
         return this.auth;
     }
 
-    public async request<T>(method: string, endpoint: string, body?: any): Promise<T> {
+    public async request<T>(
+        method: string,
+        endpoint: string,
+        body?: any,
+        options?: LcuRequestOptions
+    ): Promise<T> {
         if (!this.auth) throw new Error('LCU 未连接');
 
+        const silent = Boolean(options?.silent);
         const requestBodyStr = body ? JSON.stringify(body) : null;
 
-        console.log(`%c[LCU 出站请求] ${method} ${endpoint}`, 'color: #3b82f6; font-weight: bold;');
+        if (IS_DEV && !silent) {
+            console.log(`%c[LCU 出站请求] ${method} ${endpoint}`, 'color: #3b82f6; font-weight: bold;');
+        }
 
         try {
             const responseStr: string = await invoke('lcu_request', {
@@ -56,17 +83,21 @@ export class LeagueLcuApi {
             let parsed;
             try {
                 parsed = JSON.parse(responseStr);
-            } catch (jsonErr) {
+            } catch {
                 throw new Error(`LCU 返回了非 JSON 格式的数据`);
             }
 
-            if (parsed && typeof parsed === 'object' && parsed.errorCode && parsed.message) {
-                console.error(`%c[LCU 业务异常] ${parsed.errorCode}: ${parsed.message}`, 'color: #ef4444;');
+            if (parsed && typeof parsed === 'object' && parsed.errorCode && parsed.message && !silent) {
+                if (IS_DEV) {
+                    console.error(`%c[LCU 业务异常] ${parsed.errorCode}: ${parsed.message}`, 'color: #ef4444;');
+                }
             }
 
             return parsed;
         } catch (err: any) {
-            console.error(`%c[LCU 请求崩溃] ${endpoint} -> ${err.message || err}`, 'color: #ef4444; font-weight: bold;');
+            if (!silent && IS_DEV) {
+                console.error(`%c[LCU 请求崩溃] ${endpoint} -> ${err.message || err}`, 'color: #ef4444; font-weight: bold;');
+            }
             throw err;
         }
     }
