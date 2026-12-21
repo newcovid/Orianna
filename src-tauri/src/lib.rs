@@ -194,6 +194,7 @@ pub fn run() {
             db_commands::db_validate_plugin,
             db_commands::db_query_matches,
             db_commands::db_get_match_detail,
+            db_commands::db_get_match_timeline_analysis,
             db_commands::db_count_matches,
             db_commands::db_get_squad_synergy,
             db_commands::db_get_stats,

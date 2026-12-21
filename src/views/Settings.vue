@@ -243,6 +243,97 @@
         </div>
       </section>
 
+      <!-- 时间线自动采集策略 -->
+      <section class="ui-card overflow-hidden shrink-0">
+        <div class="lc-panel-header flex-wrap">
+          <div class="flex items-center gap-2">
+            <Activity class="w-4 h-4 text-lc-ochre shrink-0" />
+            <h3 class="font-bold text-sm text-lc-text">时间线自动采集策略</h3>
+          </div>
+          <span
+            v-if="timelineBackfillStatus.running"
+            class="lc-badge lc-badge-cobalt lc-tabular"
+          >
+            后台补拉中 · 队列 {{ timelineBackfillStatus.queued }}
+          </span>
+          <span v-else class="text-[11px] text-lc-muted">SGP 优先 · 429 控流</span>
+        </div>
+
+        <div class="divide-y divide-lc-ink-subtle">
+          <label class="px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-lc-surface-alt transition-colors">
+            <div class="min-w-0">
+              <div class="text-sm font-semibold text-lc-text">同步战绩时后台低速自动补拉近期时间线</div>
+              <div class="text-xs text-lc-muted mt-0.5 leading-relaxed">
+                以约 1.6 秒/场低速串行拉取缺失时间线，遇限流自动退避，拉取后自动纳入云同步队列
+              </div>
+            </div>
+            <div class="relative inline-flex items-center shrink-0">
+              <input
+                type="checkbox"
+                v-model="timelinePrefs.autoBackfillTimelines"
+                @change="saveTimelinePrefs"
+                class="peer sr-only"
+              />
+              <div
+                class="w-9 h-5 rounded-[4px] border p-0.5 transition-colors flex items-center"
+                :class="timelinePrefs.autoBackfillTimelines ? 'bg-lc-sage border-lc-sage' : 'bg-lc-recessed border-lc-ink-subtle'"
+              >
+                <span
+                  class="w-3.5 h-3.5 rounded-[2px] bg-lc-surface transition-transform duration-150"
+                  :class="timelinePrefs.autoBackfillTimelines ? 'translate-x-4' : 'translate-x-0'"
+                ></span>
+              </div>
+            </div>
+          </label>
+
+          <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div class="min-w-0">
+              <div class="text-sm font-semibold text-lc-text">每次同步自动补拉最近场次</div>
+              <div class="text-xs text-lc-muted mt-0.5">
+                已存时间线的对局会自动跳过，仅拉取缺失场次
+              </div>
+            </div>
+            <select
+              v-model.number="timelinePrefs.autoBackfillCount"
+              @change="saveTimelinePrefs"
+              :disabled="!timelinePrefs.autoBackfillTimelines"
+              class="ui-select w-32 text-xs py-1.5"
+            >
+              <option :value="5">最近 5 场</option>
+              <option :value="10">最近 10 场</option>
+              <option :value="20">最近 20 场</option>
+              <option :value="30">最近 30 场</option>
+            </select>
+          </div>
+
+          <label class="px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-lc-surface-alt transition-colors">
+            <div class="min-w-0">
+              <div class="text-sm font-semibold text-lc-text">启用本地 LCU 时间线回退</div>
+              <div class="text-xs text-lc-muted mt-0.5 leading-relaxed">
+                当 SGP 接口暂时不可用时，本区对局自动回退至本地 LCU 端点获取时间线
+              </div>
+            </div>
+            <div class="relative inline-flex items-center shrink-0">
+              <input
+                type="checkbox"
+                v-model="timelinePrefs.enableLcuFallback"
+                @change="saveTimelinePrefs"
+                class="peer sr-only"
+              />
+              <div
+                class="w-9 h-5 rounded-[4px] border p-0.5 transition-colors flex items-center"
+                :class="timelinePrefs.enableLcuFallback ? 'bg-lc-sage border-lc-sage' : 'bg-lc-recessed border-lc-ink-subtle'"
+              >
+                <span
+                  class="w-3.5 h-3.5 rounded-[2px] bg-lc-surface transition-transform duration-150"
+                  :class="timelinePrefs.enableLcuFallback ? 'translate-x-4' : 'translate-x-0'"
+                ></span>
+              </div>
+            </div>
+          </label>
+        </div>
+      </section>
+
       <!-- Orianna Hub 云端同步（Rust SQLite 队列升级版） -->
       <section class="ui-card overflow-hidden shrink-0">
         <div class="lc-panel-header flex-wrap">
@@ -648,7 +739,9 @@ import { useUserStore } from '../store/user';
 import { usePluginStore } from '../store/plugins';
 import { getHubProvider, type DbStats, type HubPatSummary } from '../core/providers';
 import { cloudSyncService, type CloudSyncConfig } from '../core/services/cloud-sync';
+import { syncService, type TimelineSyncPrefs } from '../core/services/sync';
 import {
+  Activity,
   Settings as SettingsIcon,
   Database,
   HardDrive,
@@ -701,6 +794,13 @@ const isPrefsSaving = ref(false);
 // Desktop Hub Sync Config & Reactive Rust SQLite Status
 const hubCfg = reactive<CloudSyncConfig>(cloudSyncService.getConfig());
 const cloudSyncStatus = cloudSyncService.status;
+const timelinePrefs = reactive<TimelineSyncPrefs>(syncService.getTimelineSyncPrefs());
+const timelineBackfillStatus = syncService.timelineBackfillStatus;
+const saveTimelinePrefs = () => {
+  const saved = syncService.saveTimelineSyncPrefs({ ...timelinePrefs });
+  Object.assign(timelinePrefs, saved);
+  showToast('时间线采集策略已保存');
+};
 const totalUnsyncedCount = computed(
   () => cloudSyncStatus.unsyncedMatches + cloudSyncStatus.unsyncedTimelines
 );

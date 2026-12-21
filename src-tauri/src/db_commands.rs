@@ -1,10 +1,10 @@
 //! Tauri commands bridging frontend `TauriLocalProvider` to Rust `orianna-core` (`OriannaDb`).
 
 use orianna_core::{
-    parse_sgp_game_summary, parse_sgp_timeline, validate_plugin_config, DbStats, GlobalFilters,
-    IngestStats, MatchBundle, MatchFullDetail, MatchListFilter, MatchListPage, OriannaDb,
-    PlayerDataset, PlayerQueryInput, PluginConfig, PluginDataQuery, PluginFilters,
-    SquadSynergyRow, ValidationReport,
+    analyze_match_timeline_bundle, parse_sgp_game_summary, parse_sgp_timeline,
+    validate_plugin_config, DbStats, GlobalFilters, IngestStats, MatchBundle, MatchFullDetail,
+    MatchListFilter, MatchListPage, OriannaDb, PlayerDataset, PlayerQueryInput, PluginConfig,
+    PluginDataQuery, PluginFilters, SquadSynergyRow, TimelineAnalysisBundle, ValidationReport,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -106,6 +106,24 @@ pub async fn db_get_match_detail(
     tokio::task::spawn_blocking(move || {
         db.get_match_detail(&platform_id, game_id)
             .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("任务执行失败: {}", e))?
+}
+
+#[tauri::command]
+pub async fn db_get_match_timeline_analysis(
+    state: State<'_, DbState>,
+    platform_id: String,
+    game_id: i64,
+    target_puuid: Option<String>,
+) -> Result<Option<TimelineAnalysisBundle>, String> {
+    let db = state.0.clone();
+    tokio::task::spawn_blocking(move || {
+        let detail = db
+            .get_match_detail(&platform_id, game_id)
+            .map_err(|e| e.to_string())?;
+        Ok(detail.and_then(|d| analyze_match_timeline_bundle(&d, target_puuid.as_deref())))
     })
     .await
     .map_err(|e| format!("任务执行失败: {}", e))?

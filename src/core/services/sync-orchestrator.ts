@@ -76,6 +76,11 @@ export class SyncOrchestrator {
                 let offset = 0;
                 let keepFetching = true;
                 let attempts = 0;
+                const tlPrefs = syncService.getTimelineSyncPrefs();
+                const backfillTargetCount = tlPrefs.autoBackfillTimelines
+                    ? tlPrefs.autoBackfillCount
+                    : 0;
+                const recentBackfillGames: { platformId: string; gameId: number }[] = [];
                 while (keepFetching && attempts < 10) {
                     attempts++;
                     const result = await syncService.syncPlayerGames(
@@ -85,6 +90,13 @@ export class SyncOrchestrator {
                         20
                     );
 
+                    if (
+                        backfillTargetCount > 0 &&
+                        recentBackfillGames.length < backfillTargetCount &&
+                        result.gameIds.length > 0
+                    ) {
+                        recentBackfillGames.push(...result.gameIds);
+                    }
                     if (result.inserted > 0) host.bumpDataVersion();
 
                     if (result.fetched > 0 && result.inserted === result.fetched) {
@@ -94,6 +106,38 @@ export class SyncOrchestrator {
                     }
                 }
                 this.catchupCooldowns[puuidToSync] = Date.now();
+
+                // Background low-rate backfill of recent N timelines (429-safe, non-blocking).
+                // When configured count exceeds page 1 (e.g. 30 > 20) and local DB already cached
+                // matches, top up candidates from local SQLite so all recent N games get backfilled.
+                if (backfillTargetCount > 0) {
+                    if (recentBackfillGames.length < backfillTargetCount) {
+                        try {
+                            const localRecent = await dataProvider.queryMatches({
+                                puuid: puuidToSync,
+                                page: 1,
+                                pageSize: backfillTargetCount,
+                            });
+                            const seen = new Set(
+                                recentBackfillGames.map((g) => `${g.platformId}:${g.gameId}`)
+                            );
+                            for (const row of localRecent.items || []) {
+                                const pid = String(row.platform_id || '');
+                                const gid = Number(row.game_id || 0);
+                                const key = `${pid}:${gid}`;
+                                if (pid && gid > 0 && !seen.has(key)) {
+                                    seen.add(key);
+                                    recentBackfillGames.push({ platformId: pid, gameId: gid });
+                                }
+                            }
+                        } catch {
+                            // Best-effort top-up
+                        }
+                    }
+                    if (recentBackfillGames.length > 0) {
+                        syncService.enqueueTimelineBackfill(recentBackfillGames);
+                    }
+                }
             }
 
             const activePlugins = this.activePluginsGetter();
@@ -156,6 +200,9 @@ export class SyncOrchestrator {
                 syncService
                     .syncMatchTimeline(latestGame.platformId, latestGame.gameId)
                     .catch((e) => console.warn('[Orianna] 局后时间线预拉失败:', e));
+            }
+            if (result.gameIds.length > 1) {
+                syncService.enqueueTimelineBackfill(result.gameIds.slice(1));
             }
         } finally {
             this.syncingPlayers.delete(local.puuid);

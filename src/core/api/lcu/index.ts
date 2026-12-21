@@ -123,6 +123,12 @@ export class LeagueLcuApi {
         const data = await this.request<any>('GET', '/lol-league-session/v1/league-session-token');
         return typeof data === 'string' ? data : data.token || data;
     }
+
+    async getGameTimeline(gameId: number) {
+        return this.request<any>('GET', `/lol-match-history/v1/game-timelines/${gameId}`, undefined, {
+            silent: true,
+        });
+    }
 }
 
 export const lcuApi = new LeagueLcuApi();

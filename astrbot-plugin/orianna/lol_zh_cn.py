@@ -48,7 +48,7 @@ _ROLES_ZH: dict[str, str] = {
     "support": "辅助",
 }
 
-_ANON_RE = re.compile(r"^(路人|匿名玩家|玩家)\s*[\(（]\s*([A-Za-z0-9_ '.-]+)\s*[\)）]$")
+_ANON_RE = re.compile(r"^(路人|匿名玩家|玩家|召唤师)\s*[\(（]\s*([A-Za-z0-9_ '.\-&]+)\s*[\)）]$")
 _ASCII_ONLY_RE = re.compile(r"^[A-Za-z0-9_ '.-]+$")
 
 # Common English alias variations returned by Riot/SGP APIs
@@ -325,6 +325,197 @@ def spell_zh(spell_id: Any) -> str:
     return spells.get(str(sid)) or f"技能#{sid}"
 
 
+def perk_zh(perk_id: Any) -> str:
+    """Resolve Runes Reforged perk/style/stat-shard ID to Simplified Chinese name."""
+    if perk_id is None or isinstance(perk_id, bool):
+        return ""
+    if isinstance(perk_id, str) and not perk_id.strip():
+        return ""
+    cat = _load_catalog()
+    perks: dict[str, str] = cat.get("perks") or {}
+    try:
+        pid = int(float(perk_id))
+    except (TypeError, ValueError):
+        return str(perk_id).strip()
+    if pid <= 0:
+        return ""
+    return perks.get(str(pid)) or f"符文#{pid}"
+
+
+_SUMMONER_DAMAGE_SPELLS_ZH: list[tuple[str, str]] = [
+    ("summonerdot", "引燃"),
+    ("summonersmite", "惩戒"),
+    ("avatarsmite", "惩戒"),
+    ("summonersnowball", "雪球"),
+    ("snowballfollowup", "雪球"),
+    ("summonerexhaust", "虚弱"),
+    ("summonerbarrier", "屏障"),
+    ("summonerheal", "治疗"),
+    ("summonerflash", "闪现"),
+    ("summonerhaste", "幽灵疾步"),
+    ("summonerteleport", "传送"),
+    ("summonerboost", "净化"),
+]
+
+_EFFECT_DAMAGE_SPELLS_ZH: list[tuple[str, str]] = [
+    ("electrocute", "电刑"),
+    ("darkharvest", "黑暗收割"),
+    ("arcanecomet", "奥术彗星"),
+    ("summonaery", "召唤：艾黎"),
+    ("scorch", "焦灼"),
+    ("graspoftheundying", "不灭之握"),
+    ("perkgrasp", "不灭之握"),
+    ("presstheattack", "强攻"),
+    ("firststrike", "先攻"),
+    ("cheapshot", "恶意中伤"),
+    ("suddenimpact", "猛然冲击"),
+    ("aftershock", "余震"),
+    ("liandry", "兰德里的折磨"),
+    ("item6653", "兰德里的折磨"),
+    ("blackfiretorch", "黯炎火炬"),
+    ("malignance", "残疫"),
+    ("luden", "卢登的伙伴"),
+    ("stormsurge", "风暴狂涌"),
+    ("collector", "收集者"),
+    ("sunfire", "日炎/献祭"),
+    ("immolate", "日炎/献祭"),
+    ("hollowradiance", "璀璨虚空"),
+    ("unendingdespair", "无终恨意"),
+    ("thornmail", "荆棘之甲"),
+    ("heartsteel", "心之钢"),
+    ("bladeoftheruinedking", "破败王者之刃"),
+    ("swordoffeastandfamine", "破败王者之刃"),
+    ("botrk", "破败王者之刃"),
+    ("kraken", "海妖杀手"),
+    ("statikk", "斯塔缇克电刃"),
+    ("lichbane", "巫妖之祸"),
+    ("trinityforce", "三相之力"),
+    ("iceborn", "冰脉护手"),
+    ("sheen", "耀光/咒刃"),
+    ("itemeclipse", "星蚀"),
+    ("item6692", "星蚀"),
+    ("eclipseproc", "星蚀"),
+    ("sunderedsky", "焚天"),
+    ("hextechalternator", "海克斯科技发电机"),
+    ("hydra", "九头蛇效果"),
+    ("tiamat", "提亚马特"),
+    ("redbuff", "红Buff灼烧"),
+    ("blessingofthelizardelder", "红Buff灼烧"),
+    ("elderdragon", "远古龙灼烧"),
+]
+
+_BASIC_ATTACK_RE = re.compile(r"(?:^basic_attack$|basicattack\d*$|critattack\d*$)", re.IGNORECASE)
+_SLOT_LETTERS = ("Q", "W", "E", "R")
+
+
+def _resolve_champion_id_str(champion_id: Any = None, champion_name: Any = None) -> str:
+    try:
+        cid_int = int(champion_id)
+        if cid_int > 0:
+            return str(cid_int)
+    except (TypeError, ValueError):
+        pass
+    raw_name = str(champion_name or "").strip()
+    if not raw_name:
+        return ""
+    cat = _load_catalog()
+    by_alias: dict[str, str] = cat.get("champions_by_alias") or {}
+    lower = raw_name.lower()
+    cid_str = by_alias.get(lower) or by_alias.get(_normalize_alias(raw_name))
+    if not cid_str and lower.startswith("jade_"):
+        cid_str = by_alias.get(lower[5:]) or by_alias.get(_normalize_alias(lower[5:]))
+    return str(cid_str or "")
+
+
+def damage_spell_zh(
+    spell_name: Any,
+    spell_slot: Any = None,
+    *,
+    champion_id: Any = None,
+    champion_name: Any = None,
+    source_type: str = "",
+) -> str:
+    """Resolve Riot internal lethal damage `spellName` / `spellSlot` to readable zh-CN."""
+    raw = str(spell_name or "").strip()
+    low = raw.lower()
+    stype = str(source_type or "").strip().upper()
+
+    # Non-champion environment sources
+    if stype == "TOWER":
+        return "防御塔攻击"
+    if stype == "MINION":
+        return "小兵攻击"
+    if stype == "MONSTER":
+        return "野怪攻击"
+
+    # Basic attacks (including YasuoBasicAttack / JinxCritAttack variants)
+    if low and _BASIC_ATTACK_RE.search(low):
+        return "普攻"
+
+    cat = _load_catalog()
+    champ_spells: dict[str, list[str]] = cat.get("champion_spells") or {}
+    spell_ids: dict[str, str] = cat.get("spell_ids") or {}
+    cid_str = _resolve_champion_id_str(champion_id, champion_name)
+
+    # Exact ability slot (0=Q, 1=W, 2=E, 3=R) from SGP victimDamageReceived.spellSlot
+    # MUST run BEFORE broad summoner/item substring checks so spells like NunuWSnowballMissile,
+    # MorganaWTorment, MalzaharRNetherGrasp, and LeonaSolarEclipse are never mislabeled.
+    slot_int: int | None = None
+    if spell_slot is not None and not isinstance(spell_slot, bool):
+        try:
+            slot_int = int(spell_slot)
+        except (TypeError, ValueError):
+            slot_int = None
+
+    if slot_int is not None and 0 <= slot_int <= 3:
+        sp_list = champ_spells.get(cid_str) if cid_str else None
+        if sp_list and slot_int < len(sp_list) and sp_list[slot_int]:
+            return f"{_SLOT_LETTERS[slot_int]}·{sp_list[slot_int]}"
+        return f"{_SLOT_LETTERS[slot_int]}技能"
+
+    # Exact DDragon internal spell ID match (works even on legacy timelines without spellSlot)
+    if low and low in spell_ids:
+        return spell_ids[low]
+
+    # Prefix-based Q/W/E/R inference for variant internal names like `YasuoQ3Wrapper`
+    # or `NunuWSnowballMissile` using CamelCase boundary checks on `raw`.
+    alias_norm = _normalize_alias(str(champion_name or ""))
+    is_champ_prefixed = bool(alias_norm and low.startswith(alias_norm))
+    if low and cid_str and is_champ_prefixed:
+        sp_list = champ_spells.get(cid_str)
+        raw_rest = raw[len(alias_norm):].lstrip("_")
+        m = re.match(r"^([QWER])(?:$|[0-9_A-Z])", raw_rest)
+        if sp_list and m:
+            idx = "QWER".index(m.group(1))
+            if idx < len(sp_list) and sp_list[idx]:
+                return f"{_SLOT_LETTERS[idx]}·{sp_list[idx]}"
+            return f"{_SLOT_LETTERS[idx]}技能"
+
+    # Known summoner spells & rune/item/buff effects (never override champion-prefixed spells)
+    if low and not is_champ_prefixed:
+        for token, zh in _SUMMONER_DAMAGE_SPELLS_ZH:
+            if token in low:
+                return zh
+        for token, zh in _EFFECT_DAMAGE_SPELLS_ZH:
+            if token in low:
+                return zh
+
+    if slot_int in (4, 5):
+        return "召唤师技能"
+    if slot_int is not None and 6 <= slot_int <= 12:
+        return "装备特效"
+    if slot_int == 63 or "passive" in low:
+        sp_list = champ_spells.get(cid_str) if cid_str else None
+        if sp_list and len(sp_list) >= 5 and sp_list[4] and ("passive" in low or slot_int == 63):
+            if "item" not in low and "perk" not in low:
+                return f"被动·{sp_list[4]}"
+        return "被动/装备特效"
+
+    if low.startswith("item"):
+        return "装备特效"
+    return raw
+
+
 def resolve_category_zh(field: str, value: Any) -> tuple[str, dict[str, Any]]:
     """Resolve a grouped/category column value to (display_zh, meta)."""
     if value is None or str(value).strip() in {"", "None", "null"}:
@@ -359,6 +550,18 @@ def resolve_category_zh(field: str, value: Any) -> tuple[str, dict[str, Any]]:
         return (pos or str(value)), {"kind": "position"}
     if f in {"spell1_id", "spell2_id"}:
         return spell_zh(value), {"kind": "spell"}
+    if f in {
+        "perk_primary_style",
+        "perk_sub_style",
+        "perk0",
+        "perk1",
+        "perk2",
+        "perk3",
+        "perk4",
+        "perk5",
+    }:
+        pname = perk_zh(value)
+        return (pname or "无符文"), {"kind": "perk"}
     if f == "win":
         try:
             w = bool(int(float(value))) if not isinstance(value, bool) else value
@@ -408,5 +611,29 @@ def enrich_dataset_row(row: dict[str, Any]) -> dict[str, Any]:
         out["spell1_zh"] = spell_zh(row["spell1_id"])
     if "spell2_id" in row and row["spell2_id"] is not None:
         out["spell2_zh"] = spell_zh(row["spell2_id"])
+
+    for idx in range(7):
+        ik = f"item{idx}"
+        if ik in row and row[ik] is not None:
+            try:
+                if int(float(row[ik])) > 0:
+                    out[f"{ik}_zh"] = item_zh(row[ik])
+            except (TypeError, ValueError):
+                pass
+
+    for pk in (
+        "perk_primary_style",
+        "perk_sub_style",
+        "perk0",
+        "perk1",
+        "perk2",
+        "perk3",
+        "perk4",
+        "perk5",
+    ):
+        if pk in row and row[pk] is not None:
+            pzh = perk_zh(row[pk])
+            if pzh:
+                out[f"{pk}_zh"] = pzh
 
     return out

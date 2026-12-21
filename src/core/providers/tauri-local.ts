@@ -15,6 +15,7 @@ import type {
     MatchListPage,
     PlayerDataset,
     SquadSynergyRow,
+    TimelineAnalysisBundle,
     ValidationReport,
 } from './types';
 
@@ -75,6 +76,18 @@ export class TauriLocalProvider implements DataProvider {
         return invoke<MatchFullDetail | null>('db_get_match_detail', {
             platformId,
             gameId,
+        });
+    }
+
+    async getMatchTimelineAnalysis(
+        platformId: string,
+        gameId: number,
+        targetPuuid?: string
+    ): Promise<TimelineAnalysisBundle | null> {
+        return invoke<TimelineAnalysisBundle | null>('db_get_match_timeline_analysis', {
+            platformId,
+            gameId,
+            targetPuuid: targetPuuid || null,
         });
     }
 

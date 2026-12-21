@@ -36,8 +36,9 @@ export interface MatchIngestor {
 
     fetchMatchTimeline(
         targetServerId: string | undefined,
-        gameId: number
-    ): Promise<{ serverId: string; timeline: SgpGameDetailsLol }>;
+        gameId: number,
+        options?: { allowLcuFallback?: boolean }
+    ): Promise<{ serverId: string; timeline: SgpGameDetailsLol; source?: 'sgp' | 'lcu' }>;
 
     lookupAccountAlias(gameName: string, tagLine?: string): Promise<any[]>;
     lookupAccountNameset(puuids: string[]): Promise<any>;

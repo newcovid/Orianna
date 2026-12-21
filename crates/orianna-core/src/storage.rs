@@ -3,7 +3,7 @@
 use rusqlite::types::{ToSql, Value as SqlValue, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Map, Number, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -208,6 +208,25 @@ impl OriannaDb {
         timeline: &TimelineSummary,
     ) -> CoreResult<()> {
         let conn = self.lock()?;
+
+        // Prevent older v1 clients or empty payloads from downgrading an existing richer v2 timeline.
+        if let Some(existing_json) = conn
+            .query_row(
+                "SELECT summary_json FROM match_timelines WHERE platform_id = ?1 AND game_id = ?2",
+                params![platform_id, game_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            if let Ok(existing) = serde_json::from_str::<TimelineSummary>(&existing_json) {
+                let existing_non_empty = !existing.frames.is_empty();
+                let incoming_empty = timeline.frames.is_empty();
+                if existing_non_empty && (incoming_empty || existing.schema_version > timeline.schema_version) {
+                    return Ok(());
+                }
+            }
+        }
+
         let summary_json = serde_json::to_string(timeline)?;
         let now = now_unix_secs();
         conn.execute(
@@ -236,6 +255,27 @@ impl OriannaDb {
             )
             .optional()?;
         Ok(found.is_some())
+    }
+
+    pub fn has_timelines_batch(
+        &self,
+        keys: &[(String, i64)],
+    ) -> CoreResult<HashSet<(String, i64)>> {
+        if keys.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let conn = self.lock()?;
+        let mut found = HashSet::new();
+        let mut stmt = conn.prepare_cached(
+            "SELECT 1 FROM match_timelines WHERE platform_id = ?1 AND game_id = ?2",
+        )?;
+        for (pid, gid) in keys {
+            let exists: Option<i64> = stmt.query_row(params![pid, gid], |r| r.get(0)).optional()?;
+            if exists.is_some() {
+                found.insert((pid.clone(), *gid));
+            }
+        }
+        Ok(found)
     }
 
     pub fn query_matches(&self, filter: &MatchListFilter) -> CoreResult<MatchListPage> {

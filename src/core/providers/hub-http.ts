@@ -18,6 +18,7 @@ import type {
     MatchListPage,
     PlayerDataset,
     SquadSynergyRow,
+    TimelineAnalysisBundle,
     ValidationReport,
 } from './types';
 
@@ -396,6 +397,18 @@ export class HubHttpProvider implements DataProvider {
         return this.client.request<MatchFullDetail | null>(
             'GET',
             `/api/v1/matches/${encodeURIComponent(platformId)}/${gameId}`
+        );
+    }
+
+    async getMatchTimelineAnalysis(
+        platformId: string,
+        gameId: number,
+        targetPuuid?: string
+    ): Promise<TimelineAnalysisBundle | null> {
+        const qs = targetPuuid ? `?puuid=${encodeURIComponent(targetPuuid)}` : '';
+        return this.client.request<TimelineAnalysisBundle | null>(
+            'GET',
+            `/api/v1/matches/${encodeURIComponent(platformId)}/${gameId}/timeline/analysis${qs}`
         );
     }
 

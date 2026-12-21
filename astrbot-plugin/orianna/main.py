@@ -54,17 +54,28 @@ from .card_renderer import (
     resolve_theme,
 )
 from .lol_zh_cn import (
+    augment_zh,
     champion_info,
     champion_zh,
     enrich_dataset_row,
     fmt_duration_zh,
     fmt_elapsed_zh,
     fmt_num_zh,
+    item_zh,
     live_state_zh,
     localize_player_name,
     multikill_zh,
+    perk_zh,
     position_zh,
     queue_zh,
+    spell_zh,
+)
+from .timeline_formatter import (
+    format_laning_slice,
+    format_objectives_slice,
+    format_overview_slice,
+    format_player_pacing_slice,
+    format_turning_points_slice,
 )
 
 logger = logging.getLogger(__name__)
@@ -145,6 +156,10 @@ _SUBCMD_ALIASES: dict[str, str] = {
     "review": "match",
     "复盘": "match",
     "对局": "match",
+    "timeline": "timeline",
+    "tl": "timeline",
+    "时间线": "timeline",
+    "节奏": "timeline",
     "synergy": "synergy",
     "syn": "synergy",
     "羁绊": "synergy",
@@ -337,6 +352,21 @@ def _extract_command_args(event: AstrMessageEvent) -> tuple[str, str, list[str]]
     return sub, arg, mentioned
 
 
+def _fmt_played_at_bj(ts_val: Any) -> str:
+    """Format epoch ms (or seconds) into readable Asia/Shanghai time 'YYYY-MM-DD HH:MM'."""
+    try:
+        raw = int(float(ts_val or 0))
+    except (TypeError, ValueError):
+        return ""
+    if raw <= 0:
+        return ""
+    sec = raw / 1000.0 if raw > 10_000_000_000 else float(raw)
+    try:
+        return datetime.fromtimestamp(sec, tz=_SHANGHAI).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
 def _localize_match_summary_item(m: dict[str, Any]) -> dict[str, Any]:
     cid = m.get("champion_id")
     cname = m.get("champion_name")
@@ -344,6 +374,7 @@ def _localize_match_summary_item(m: dict[str, Any]) -> dict[str, Any]:
     k = int(round(float(m.get("kills", 0))))
     d = int(round(float(m.get("deaths", 0))))
     a = int(round(float(m.get("assists", 0))))
+    played_at = _fmt_played_at_bj(m.get("game_creation"))
     item: dict[str, Any] = {
         "platformId": m.get("platform_id"),
         "gameId": m.get("game_id"),
@@ -360,13 +391,66 @@ def _localize_match_summary_item(m: dict[str, Any]) -> dict[str, Any]:
         "durationSec": int(round(float(m.get("game_duration", 0)))),
         "durationText": fmt_duration_zh(m.get("game_duration", 0)),
     }
+    if played_at:
+        item["playedAt"] = played_at
+    if m.get("game_creation"):
+        item["gameCreation"] = m.get("game_creation")
     pos = position_zh(m.get("individual_position") or m.get("position"))
     if pos:
         item["position"] = pos
     mk = multikill_zh(m)
     if mk:
         item["multiKill"] = mk
+    if "hasTimeline" in m:
+        item["hasTimeline"] = bool(m.get("hasTimeline"))
     return item
+
+
+def _format_runes_compact(p: dict[str, Any]) -> str:
+    keystone = perk_zh(p.get("perk0"))
+    primary = perk_zh(p.get("perk_primary_style"))
+    sub = perk_zh(p.get("perk_sub_style"))
+    tree = "/".join(x for x in (primary, sub) if x)
+    if keystone and tree:
+        return f"{keystone}({tree})"
+    return keystone or tree
+
+
+def _format_team_summary(team: dict[str, Any]) -> dict[str, Any]:
+    tid = int(team.get("team_id") or 0)
+    bans: list[str] = []
+    for b in team.get("bans") or []:
+        if not isinstance(b, dict):
+            continue
+        bcid = int(b.get("champion_id") or 0)
+        if bcid > 0:
+            bans.append(champion_zh(bcid))
+
+    obj_map = [
+        ("tower", "塔"),
+        ("dragon", "小龙"),
+        ("baron", "大龙"),
+        ("rift_herald", "先锋"),
+        ("horde", "巢虫"),
+        ("inhibitor", "水晶"),
+    ]
+    objectives: dict[str, int] = {}
+    for key, zh_lbl in obj_map:
+        raw_obj = team.get(key)
+        if isinstance(raw_obj, dict):
+            cnt = int(raw_obj.get("kills") or 0)
+            if cnt > 0:
+                objectives[zh_lbl] = cnt
+
+    out: dict[str, Any] = {
+        "team": "蓝色方" if tid == 100 else ("红色方" if tid == 200 else f"队伍{tid}"),
+        "win": bool(team.get("win")),
+    }
+    if objectives:
+        out["objectives"] = objectives
+    if bans:
+        out["bans"] = bans
+    return out
 
 
 def _localize_match_review_for_llm(data: dict[str, Any]) -> dict[str, Any]:
@@ -374,6 +458,11 @@ def _localize_match_review_for_llm(data: dict[str, Any]) -> dict[str, Any]:
     info = dict(detail.get("match_info") or {})
     info["queueName"] = queue_zh(info.get("queue_id"), info.get("game_mode"))
     info["durationText"] = fmt_duration_zh(info.get("game_duration", 0))
+
+    participants_by_puuid: dict[str, dict[str, Any]] = {}
+    for p in detail.get("participants") or []:
+        if isinstance(p, dict) and p.get("puuid"):
+            participants_by_puuid[str(p["puuid"])] = p
 
     localized_members = []
     for m in data.get("groupMembers") or []:
@@ -383,6 +472,16 @@ def _localize_match_review_for_llm(data: dict[str, Any]) -> dict[str, Any]:
         row["championTitle"] = ctitle
         row["result"] = "胜利" if m.get("win") else "落败"
         row["damageText"] = fmt_num_zh(m.get("damage", 0))
+        p_rec = participants_by_puuid.get(str(m.get("puuid") or ""))
+        if p_rec:
+            minor_runes = [
+                perk_zh(p_rec.get(f"perk{i}"))
+                for i in range(1, 6)
+                if int(p_rec.get(f"perk{i}") or 0) > 0
+            ]
+            minor_runes = [r for r in minor_runes if r]
+            if minor_runes:
+                row["minorRunes"] = minor_runes
         localized_members.append(row)
 
     compact_participants = []
@@ -394,34 +493,83 @@ def _localize_match_review_for_llm(data: dict[str, Any]) -> dict[str, Any]:
         k = int(round(float(p.get("kills", 0))))
         d = int(round(float(p.get("deaths", 0))))
         a = int(round(float(p.get("assists", 0))))
-        compact_participants.append(
-            {
-                "team": "蓝色方" if int(p.get("team_id", 0)) == 100 else "红色方",
-                "win": bool(p.get("win")),
-                "player": localize_player_name(raw_pname, cid, cname),
-                "champion": cz,
-                "championTitle": ctitle,
-                "kda": f"{k}/{d}/{a}",
-                "damage": int(round(float(p.get("total_damage_dealt_to_champions", 0)))),
-                "damageText": fmt_num_zh(p.get("total_damage_dealt_to_champions", 0)),
-                "gold": int(round(float(p.get("gold_earned", 0)))),
-                "vision": int(round(float(p.get("vision_score", 0)))),
-            }
+        cs_total = int(round(float(p.get("total_minions_killed", 0)))) + int(
+            round(float(p.get("neutral_minions_killed", 0)))
         )
+        dmg_taken = int(round(float(p.get("total_damage_taken", 0))))
+        items = [
+            item_zh(p.get(f"item{slot}"))
+            for slot in range(7)
+            if int(p.get(f"item{slot}") or 0) > 0
+        ]
+        spells = [
+            spell_zh(p.get(sk))
+            for sk in ("spell1_id", "spell2_id")
+            if int(p.get(sk) or 0) > 0
+        ]
+        augments = [
+            augment_zh(p.get(f"player_augment_{i}"))
+            for i in range(1, 7)
+            if int(p.get(f"player_augment_{i}") or 0) > 0
+        ]
 
-    tl = detail.get("timeline") or {}
-    frames = tl.get("frames") or []
-    timeline_summary = None
-    if frames:
-        diffs = [(f.get("minute"), f.get("gold_diff_blue")) for f in frames]
-        timeline_summary = {
-            "minutes": len(frames),
-            "maxBlueLead": max(diffs, key=lambda x: x[1]),
-            "maxRedLead": min(diffs, key=lambda x: x[1]),
-            "keyEventsCount": len(tl.get("key_events") or []),
+        p_obj: dict[str, Any] = {
+            "team": "蓝色方" if int(p.get("team_id", 0)) == 100 else "红色方",
+            "win": bool(p.get("win")),
+            "player": localize_player_name(raw_pname, cid, cname),
+            "champion": cz,
+            "championTitle": ctitle,
+            "kda": f"{k}/{d}/{a}",
+            "damage": int(round(float(p.get("total_damage_dealt_to_champions", 0)))),
+            "damageText": fmt_num_zh(p.get("total_damage_dealt_to_champions", 0)),
+            "gold": int(round(float(p.get("gold_earned", 0)))),
+            "vision": int(round(float(p.get("vision_score", 0)))),
         }
+        pos = position_zh(p.get("position") or p.get("individual_position"))
+        if pos:
+            p_obj["position"] = pos
+        lvl = int(round(float(p.get("champ_level", 0))))
+        if lvl > 0:
+            p_obj["level"] = lvl
+        if cs_total > 0:
+            p_obj["cs"] = cs_total
+        if dmg_taken > 0:
+            p_obj["damageTaken"] = fmt_num_zh(dmg_taken)
+        if spells:
+            p_obj["spells"] = spells
+        runes_str = _format_runes_compact(p)
+        if runes_str:
+            p_obj["runes"] = runes_str
+        if items:
+            p_obj["items"] = items
+        if augments:
+            p_obj["augments"] = augments
+        compact_participants.append(p_obj)
 
-    return {
+    teams_compact = [
+        _format_team_summary(t)
+        for t in (info.get("teams") or [])
+        if isinstance(t, dict)
+    ]
+
+    timeline_overview = None
+    raw_overview = data.get("timelineOverview")
+    if isinstance(raw_overview, dict) and raw_overview:
+        timeline_overview = format_overview_slice(raw_overview)
+    else:
+        tl = detail.get("timeline") or {}
+        frames = tl.get("frames") or []
+        if frames:
+            diffs = [(f.get("minute"), f.get("gold_diff_blue")) for f in frames]
+            timeline_overview = {
+                "minutes": len(frames),
+                "maxBlueLead": max(diffs, key=lambda x: x[1]),
+                "maxRedLead": min(diffs, key=lambda x: x[1]),
+                "keyEventsCount": len(tl.get("key_events") or []),
+            }
+
+    played_at = _fmt_played_at_bj(info.get("game_creation"))
+    out: dict[str, Any] = {
         "matchInfo": {
             "platformId": info.get("platform_id"),
             "gameId": info.get("game_id"),
@@ -429,13 +577,18 @@ def _localize_match_review_for_llm(data: dict[str, Any]) -> dict[str, Any]:
             "queueName": info["queueName"],
             "durationSec": info.get("game_duration"),
             "durationText": info["durationText"],
+            "playedAt": played_at,
             "gameCreation": info.get("game_creation"),
         },
         "groupMembers": localized_members,
         "participants": compact_participants,
-        "timelineSummary": timeline_summary,
+        "hasTimeline": timeline_overview is not None,
+        "timelineOverview": timeline_overview,
         "shareUrl": data.get("shareUrl"),
     }
+    if teams_compact:
+        out["teams"] = teams_compact
+    return out
 
 
 def _build_global_filters(
@@ -1046,7 +1199,8 @@ class OriannaPlugin(Star):
         card_html = render_recent_matches_html(data, theme=gcfg["card_theme"])
         attached = await self._queue_card_for_event(event, card_html, width=780)
 
-        compact_matches = [_localize_match_summary_item(m) for m in (data.get("matches") or [])[:10]]
+        max_items = max(1, min(20, int(count or 10)))
+        compact_matches = [_localize_match_summary_item(m) for m in (data.get("matches") or [])[:max_items]]
         summary = dict(data.get("summary") or {})
         summary["avgDamageText"] = fmt_num_zh(summary.get("avgDamage", 0))
         summary["winRatePercent"] = round(float(summary.get("winRate", 0)) * 100, 1)
@@ -1072,7 +1226,7 @@ class OriannaPlugin(Star):
         game_id: int = 0,
         target: str = "",
     ) -> str:
-        """获取一场英雄联盟对局的十人完整战报与时间线关键转折数据，自动附带 Ligne Claire 十人中文复盘图卡和分享链接。
+        """获取一场英雄联盟对局的十人完整战报（含十人出装、召唤师技能、天赋符文/海克斯强化、双方禁用与地图资源统计）与时间线总览，自动附带 Ligne Claire 十人中文复盘图卡和分享链接。
 
         Args:
             platform_id(string): 大区平台 ID（如 TENCENT_TJ101）；若留空则自动取 target 最近一局。
@@ -1084,7 +1238,10 @@ class OriannaPlugin(Star):
             return json.dumps({"error": err}, ensure_ascii=False)
 
         pid = (platform_id or "").strip()
-        gm_id = int(game_id or 0)
+        try:
+            gm_id = int(float(game_id or 0))
+        except (TypeError, ValueError):
+            return json.dumps({"error": f"无效的 game_id 参数：{game_id!r}"}, ensure_ascii=False)
 
         if not pid or gm_id <= 0:
             qq_openid, puuid, matched = await self._resolve_target_openid(event, gid, target)
@@ -1093,7 +1250,7 @@ class OriannaPlugin(Star):
                     {"error": f"本群未找到名为「{target.strip()}」的已绑定成员。"},
                     ensure_ascii=False,
                 )
-            qparams: dict[str, Any] = {"count": 1, "createShare": "false"}
+            qparams: dict[str, Any] = {"count": 20 if gm_id > 0 else 1, "createShare": "false"}
             if puuid:
                 qparams["puuid"] = puuid
             elif qq_openid:
@@ -1104,11 +1261,21 @@ class OriannaPlugin(Star):
                 return json.dumps({"error": str(exc)}, ensure_ascii=False)
             if rec.get("status") != "available":
                 return json.dumps(rec, ensure_ascii=False)
-            first = (rec.get("matches") or [None])[0]
-            if not first:
+            matches = rec.get("matches") or []
+            if not matches:
                 return json.dumps({"error": "暂未找到该成员的对局记录"}, ensure_ascii=False)
-            pid = str(first.get("platform_id") or "")
-            gm_id = int(first.get("game_id") or 0)
+            if gm_id > 0 and not pid:
+                hit = next((m for m in matches if int(m.get("game_id") or 0) == gm_id), None)
+                if not hit:
+                    return json.dumps(
+                        {"error": f"未在近期对局中找到对局 #{gm_id}，请同时提供 platform_id。"},
+                        ensure_ascii=False,
+                    )
+                pid = str(hit.get("platform_id") or "")
+            else:
+                first = matches[0]
+                pid = str(first.get("platform_id") or "")
+                gm_id = int(first.get("game_id") or 0)
 
         try:
             data = await self._hub_request(
@@ -1122,11 +1289,336 @@ class OriannaPlugin(Star):
 
         localized = _localize_match_review_for_llm(data)
         localized["cardAttached"] = attached
-        localized["hint"] = (
-            "十人复盘清线风中文图卡已附带。请默认使用简体中文（英雄名与模式名一律使用中文），"
-            "基于真实 KDA、伤害、经济、视野与时间线给出锐评复盘，未授权路人勿猜测真实身份。"
-        )
+        if localized.get("hasTimeline"):
+            localized["hint"] = (
+                "十人复盘清线风中文图卡已附带，已包含紧凑时间线总览（含一血、经济拐点与资源团索引）。"
+                "如需进一步追问对线期(5/10/14分)、某场资源团细节、个人出装/视野/阵亡诊断，"
+                "请按需调用 lol_timeline_laning / lol_timeline_objectives / lol_timeline_turning_points / lol_timeline_player_pacing。"
+            )
+        else:
+            localized["hint"] = (
+                "十人复盘清线风中文图卡已附带（该局暂未采集时间线）。请默认使用简体中文（英雄名与模式名一律使用中文），"
+                "基于真实 KDA、伤害、经济、视野给出锐评复盘，未授权路人勿猜测真实身份。"
+            )
         return json.dumps(localized, ensure_ascii=False)
+
+    async def _resolve_timeline_match_target(
+        self,
+        event: AstrMessageEvent,
+        gid: str,
+        platform_id: str,
+        game_id: Any,
+        target: str,
+    ) -> tuple[str, int, str | None, str | None, list[dict[str, Any]], str | None]:
+        """Resolve (platform_id, game_id, qq_openid, puuid, recent_with_timeline, error_json)."""
+        pid = (platform_id or "").strip()
+        try:
+            gm_id = int(float(game_id or 0))
+        except (TypeError, ValueError):
+            return (
+                "",
+                0,
+                None,
+                None,
+                [],
+                json.dumps({"error": f"无效的 game_id 参数：{game_id!r}"}, ensure_ascii=False),
+            )
+
+        qq_openid, puuid, matched = await self._resolve_target_openid(event, gid, target)
+        if str(target or "").strip() and not matched:
+            return (
+                "",
+                0,
+                None,
+                None,
+                [],
+                json.dumps(
+                    {"error": f"本群未找到名为「{target.strip()}」的已绑定成员。"},
+                    ensure_ascii=False,
+                ),
+            )
+
+        recent_with_tl: list[dict[str, Any]] = []
+        if not pid or gm_id <= 0:
+            qparams: dict[str, Any] = {"count": 20 if gm_id > 0 else 5, "createShare": "false"}
+            if puuid:
+                qparams["puuid"] = puuid
+            elif qq_openid:
+                qparams["qqOpenid"] = qq_openid
+            try:
+                rec = await self._hub_request("GET", f"/api/v1/bot/group/{quote(gid)}/recent", params=qparams)
+            except Exception as exc:
+                return "", 0, qq_openid, puuid, [], json.dumps({"error": str(exc)}, ensure_ascii=False)
+            if rec.get("status") != "available":
+                return "", 0, qq_openid, puuid, [], json.dumps(rec, ensure_ascii=False)
+            matches = rec.get("matches") or []
+            if not matches:
+                return "", 0, qq_openid, puuid, [], json.dumps({"error": "暂未找到该成员的对局记录"}, ensure_ascii=False)
+            for m in matches:
+                if m.get("hasTimeline"):
+                    recent_with_tl.append(
+                        {
+                            "platformId": m.get("platform_id"),
+                            "gameId": m.get("game_id"),
+                            "champion": champion_zh(m.get("champion_id"), m.get("champion_name")),
+                            "queue": queue_zh(m.get("queue_id"), m.get("game_mode")),
+                            "playedAt": _fmt_played_at_bj(m.get("game_creation")),
+                        }
+                    )
+            if gm_id > 0 and not pid:
+                hit = next((m for m in matches if int(m.get("game_id") or 0) == gm_id), None)
+                if not hit:
+                    return (
+                        "",
+                        0,
+                        qq_openid,
+                        puuid,
+                        recent_with_tl,
+                        json.dumps(
+                            {"error": f"未在近期对局中找到对局 #{gm_id}，请同时提供 platform_id。"},
+                            ensure_ascii=False,
+                        ),
+                    )
+                pid = str(hit.get("platform_id") or "")
+            else:
+                first = matches[0]
+                pid = str(first.get("platform_id") or "")
+                gm_id = int(first.get("game_id") or 0)
+
+        return pid, gm_id, qq_openid, puuid, recent_with_tl, None
+
+    async def _call_timeline_slice(
+        self,
+        event: AstrMessageEvent,
+        slice_name: str,
+        *,
+        platform_id: str = "",
+        game_id: Any = 0,
+        target: str = "",
+        extra_params: dict[str, Any] | None = None,
+        pass_target_identity: bool = False,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        gid, _, err = self._check_event_enabled(event)
+        if err or not gid:
+            return None, json.dumps({"error": err}, ensure_ascii=False)
+
+        explicit_target = bool(str(target or "").strip())
+        try:
+            explicit_match = bool((platform_id or "").strip()) and int(float(game_id or 0)) > 0
+        except (TypeError, ValueError):
+            explicit_match = False
+
+        pid, gm_id, qq_openid, puuid, recent_with_tl, res_err = await self._resolve_timeline_match_target(
+            event, gid, platform_id, game_id, target
+        )
+        if res_err:
+            return None, res_err
+
+        params: dict[str, Any] = dict(extra_params or {})
+        if pass_target_identity:
+            if explicit_target or not explicit_match:
+                if puuid:
+                    params["puuid"] = puuid
+                elif qq_openid:
+                    params["qqOpenid"] = qq_openid
+            elif qq_openid:
+                # Caller passed an explicit (platform_id, game_id) without naming a target:
+                # prefer sender if they participated & shared, else fall back to match's group member.
+                params["preferQqOpenid"] = qq_openid
+
+        try:
+            raw = await self._hub_request(
+                "GET",
+                f"/api/v1/bot/group/{quote(gid)}/match/{quote(pid)}/{gm_id}/timeline/{slice_name}",
+                params=params or None,
+            )
+        except Exception as exc:
+            return None, json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+        if raw.get("status") != "available":
+            if raw.get("status") == "no_timeline" and recent_with_tl:
+                raw["recentMatchesWithTimeline"] = recent_with_tl[:3]
+                raw["hint"] = "最新一局尚未采集时间线，但 recentMatchesWithTimeline 中列出了近期已有时间线的对局 ID，可改用对应 game_id 分析或提醒用户在桌面端同步。"
+            return None, json.dumps(raw, ensure_ascii=False)
+
+        return raw, None
+
+    @filter.llm_tool(name="lol_timeline_overview")
+    async def lol_timeline_overview(
+        self,
+        event: AstrMessageEvent,
+        target: str = "",
+        platform_id: str = "",
+        game_id: int = 0,
+    ) -> str:
+        """获取单局游戏的高压缩「时间线全局节奏总览」（低 token）：含经济差峰值、一血 mm:ss、对线期一句话概况、经济拐点 Top 3 与全部资源团索引列表。适合作为深入复盘第一步，定位关键时间段后再按需调用专项切片工具。
+
+        Args:
+            target(string): 目标群友（未填 game_id 时定位其最近一局；留空代表提问者本人）。
+            platform_id(string): 可选大区平台 ID（如 TENCENT_HN1）。
+            game_id(number): 可选对局 ID（为 0 则自动取 target 最近一局）。
+        """
+        raw, err_json = await self._call_timeline_slice(
+            event, "overview", platform_id=platform_id, game_id=game_id, target=target
+        )
+        if err_json or raw is None:
+            return err_json or json.dumps({"error": "获取时间线总览失败"}, ensure_ascii=False)
+
+        out = format_overview_slice(raw.get("data") or {}, raw.get("matchInfo"))
+        out["hint"] = (
+            "已返回低 token 预计算时间线总览（切勿假设未返回的原始明细）。"
+            "若需追问某一路对线差请调 lol_timeline_laning；查某场龙/先锋/巢虫团细节请调 lol_timeline_objectives(fight_index=对应id)；"
+            "查经济拐点原因请调 lol_timeline_turning_points；查个人出装/视野/阵亡诊断请调 lol_timeline_player_pacing。"
+        )
+        return json.dumps(out, ensure_ascii=False)
+
+    @filter.llm_tool(name="lol_timeline_laning")
+    async def lol_timeline_laning(
+        self,
+        event: AstrMessageEvent,
+        target: str = "",
+        position: str = "",
+        platform_id: str = "",
+        game_id: int = 0,
+    ) -> str:
+        """获取单局游戏的「对线期结构化切片」（5/10/14 分钟对位经济/经验/补刀与兵线野怪拆分、塔皮镀层、一血与 14 分钟前单杀 mm:ss 及致死伤害来源、6 级节点对比）。
+
+        Args:
+            target(string): 目标群友（留空代表提问者本人；若仅想看某一路也可配合 position 使用）。
+            position(string): 可选分路筛选（上单/打野/中单/下路/辅助 或 TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY），留空返回全部对位。
+            platform_id(string): 可选大区平台 ID。
+            game_id(number): 可选对局 ID（为 0 则自动取 target 最近一局）。
+        """
+        extra: dict[str, Any] = {}
+        pos_raw = str(position or "").strip()
+        if pos_raw:
+            mapped = _POSITION_FILTER_MAP.get(pos_raw) or _POSITION_FILTER_MAP.get(pos_raw.upper()) or pos_raw.upper()
+            extra["position"] = mapped
+
+        raw, err_json = await self._call_timeline_slice(
+            event,
+            "laning",
+            platform_id=platform_id,
+            game_id=game_id,
+            target=target,
+            extra_params=extra,
+            pass_target_identity=bool(str(target or "").strip() and not pos_raw),
+        )
+        if err_json or raw is None:
+            return err_json or json.dumps({"error": "获取对线期切片失败"}, ensure_ascii=False)
+
+        out = format_laning_slice(raw.get("data") or {}, raw.get("matchInfo"))
+        out["hint"] = "已返回 5/10/14 分钟对线期结构化结算，请用中文结合具体分钟节点、镀层与对位差给出简明复盘建议。"
+        return json.dumps(out, ensure_ascii=False)
+
+    @filter.llm_tool(name="lol_timeline_objectives")
+    async def lol_timeline_objectives(
+        self,
+        event: AstrMessageEvent,
+        objective: str = "",
+        fight_index: int = 0,
+        target: str = "",
+        platform_id: str = "",
+        game_id: int = 0,
+    ) -> str:
+        """获取单局游戏的「资源团聚类复盘切片」（大小龙/虚空巢虫/峡谷先锋/厄塔汗前后 ±45s 团战聚类：精确 mm:ss、团前 60s 视野动作、出装/未花金币告警、先手阵亡者及致死伤害来源 Top 3、团后 60s 拆塔收益）。支持按资源名或团战序号精准筛选以节省 token。
+
+        Args:
+            objective(string): 可选资源过滤（如 小龙/大龙/巢虫/先锋/厄塔汗 或 DRAGON/BARON/HORDE/HERALD/ATAKHAN），留空返回全部资源团。
+            fight_index(number): 可选资源团编号（来自 lol_timeline_overview 的 objectiveFights[].id），填正整数仅拉取该场团战以极度节省 token。
+            target(string): 目标群友（未指定 game_id 时定位其最近一局；留空代表提问者本人）。
+            platform_id(string): 可选大区平台 ID。
+            game_id(number): 可选对局 ID（为 0 则自动取 target 最近一局）。
+        """
+        extra: dict[str, Any] = {}
+        if str(objective or "").strip():
+            extra["objective"] = str(objective).strip()
+        try:
+            fight_idx = int(float(fight_index or 0))
+        except (TypeError, ValueError):
+            return json.dumps({"error": f"无效的 fight_index 参数：{fight_index!r}"}, ensure_ascii=False)
+        if fight_idx > 0:
+            extra["fightIndex"] = fight_idx
+
+        raw, err_json = await self._call_timeline_slice(
+            event,
+            "objectives",
+            platform_id=platform_id,
+            game_id=game_id,
+            target=target,
+            extra_params=extra,
+        )
+        if err_json or raw is None:
+            return err_json or json.dumps({"error": "获取资源团切片失败"}, ensure_ascii=False)
+
+        out = format_objectives_slice(
+            raw.get("data") or {},
+            raw.get("matchInfo"),
+            single_fight=fight_idx > 0,
+        )
+        out["hint"] = (
+            "已返回按 ±45s 空间聚类的资源团结构化结论。请重点结合 mm:ss 时间点、团前 60s 视野布置、未花金币风险、先手阵亡者与伤害来源、"
+            "以及团后拆塔收益给出具体可执行的复盘建议（若 hasRichEvents=false 说明该局为旧版基础时间线，无眼位/装备明细，切勿编造）。"
+        )
+        return json.dumps(out, ensure_ascii=False)
+
+    @filter.llm_tool(name="lol_timeline_turning_points")
+    async def lol_timeline_turning_points(
+        self,
+        event: AstrMessageEvent,
+        target: str = "",
+        platform_id: str = "",
+        game_id: int = 0,
+    ) -> str:
+        """获取单局游戏的「经济拐点 Top 3 诊断」（自动定位全场经济差波动最大的 3 个非重叠时间窗口，精确到 mm:ss，归因击杀、终结赏金、地图资源、推塔与先手阵亡者）。
+
+        Args:
+            target(string): 目标群友（未指定 game_id 时定位其最近一局；留空代表提问者本人）。
+            platform_id(string): 可选大区平台 ID。
+            game_id(number): 可选对局 ID（为 0 则自动取 target 最近一局）。
+        """
+        raw, err_json = await self._call_timeline_slice(
+            event, "turning-points", platform_id=platform_id, game_id=game_id, target=target
+        )
+        if err_json or raw is None:
+            return err_json or json.dumps({"error": "获取经济拐点切片失败"}, ensure_ascii=False)
+
+        out = format_turning_points_slice(raw.get("data") or {}, raw.get("matchInfo"))
+        out["hint"] = "已返回全场 Top 3 经济拐点结构化归因，请按胜负手重要程度用中文复盘转折原因。"
+        return json.dumps(out, ensure_ascii=False)
+
+    @filter.llm_tool(name="lol_timeline_player_pacing")
+    async def lol_timeline_player_pacing(
+        self,
+        event: AstrMessageEvent,
+        target: str = "",
+        platform_id: str = "",
+        game_id: int = 0,
+    ) -> str:
+        """获取某位群友在单局中的「个人节奏、出装、视野与阵亡诊断切片」（成装与鞋子 mm:ss 节奏、6/11/16 级到达时间及与对位差、分阶段插排眼、未花金币滞留告警、每次阵亡的 mm:ss/位置/致死伤害来源 Top 3/是否临近资源团、个人高光时刻）。
+
+        Args:
+            target(string): 目标群友（留空代表提问者本人，也可填群昵称/Riot 名/OpenID）。
+            platform_id(string): 可选大区平台 ID。
+            game_id(number): 可选对局 ID（为 0 则自动取 target 最近一局）。
+        """
+        raw, err_json = await self._call_timeline_slice(
+            event,
+            "player",
+            platform_id=platform_id,
+            game_id=game_id,
+            target=target,
+            pass_target_identity=True,
+        )
+        if err_json or raw is None:
+            return err_json or json.dumps({"error": "获取个人节奏切片失败"}, ensure_ascii=False)
+
+        out = format_player_pacing_slice(raw.get("data") or {}, raw.get("matchInfo"))
+        out["hint"] = (
+            "已返回该玩家的个人时间线节奏与阵亡诊断。请像掌盟教练一样结合具体 mm:ss 节点、"
+            "成装时间、6/11/16 级快慢、未花金币滞留与关键阵亡原因给出针对性改进建议。"
+        )
+        return json.dumps(out, ensure_ascii=False)
 
     @filter.llm_tool(name="lol_squad_synergy")
     async def lol_squad_synergy(
@@ -1987,6 +2479,7 @@ class OriannaPlugin(Star):
                 "【英雄联盟战绩指令一览】\n"
                 "/lol 战绩 [玩家名/@群友] — 查看近期战绩图卡（兼容 recent）\n"
                 "/lol 复盘 [玩家名/@群友] — 查看最近一局十人复盘图卡（兼容 match）\n"
+                "/lol 时间线 [玩家名/@群友] — 查看最近一局经济拐点与资源团节奏（兼容 timeline）\n"
                 "/lol 羁绊 [玩家名/@群友] — 查看本群开黑羁绊榜（兼容 synergy）\n"
                 "/lol 对比 [玩家1 玩家2...] — 查看多维战力雷达对比（兼容 compare）\n"
                 "/lol 周报 — 查看本群近 7 日战绩周报（兼容 weekly）\n"
@@ -2174,6 +2667,72 @@ class OriannaPlugin(Star):
                 )
             except Exception as exc:
                 await self._send_command_reply(event, f"查询对局复盘失败：{exc}")
+            return
+
+        if sub == "timeline":
+            qq_openid, puuid, matched = await self._resolve_target_openid(event, gid, arg, mentioned=mentioned)
+            if arg and not matched:
+                await self._send_command_reply(event, f"本群未找到名为「{arg}」的已绑定成员。")
+                return
+            qparams: dict[str, Any] = {"count": 5, "createShare": "false"}
+            if puuid:
+                qparams["puuid"] = puuid
+            else:
+                qparams["qqOpenid"] = qq_openid or _get_sender_id(event)
+            try:
+                rec = await self._hub_request("GET", f"/api/v1/bot/group/{quote(gid)}/recent", params=qparams)
+                if rec.get("status") != "available":
+                    await self._send_command_reply(event, str(rec.get("detail") or "暂无权限或尚未绑定账号。"))
+                    return
+                matches = rec.get("matches") or []
+                chosen = next((m for m in matches if m.get("hasTimeline")), matches[0] if matches else None)
+                if not chosen:
+                    await self._send_command_reply(event, "暂未找到该成员的近期对局记录。")
+                    return
+                pid = str(chosen.get("platform_id") or "")
+                gm_id = int(chosen.get("game_id") or 0)
+                ov_res = await self._hub_request(
+                    "GET",
+                    f"/api/v1/bot/group/{quote(gid)}/match/{quote(pid)}/{gm_id}/timeline/overview",
+                )
+                if ov_res.get("status") != "available":
+                    await self._send_command_reply(event, str(ov_res.get("detail") or "该对局暂无时间线数据。"))
+                    return
+                ov = format_overview_slice(ov_res.get("data") or {}, ov_res.get("matchInfo"))
+                if _plugin_bridge is not None:
+                    _plugin_bridge.attach_structured_output(event, "lol_timeline_overview", ov)
+                m_hdr = ov.get("match") or {}
+                peaks = ov.get("goldPeaks") or {}
+                lines = [
+                    f"【时间线节奏总览】{m_hdr.get('queue', '对局')} #{gm_id} · 时长 {m_hdr.get('duration', ov.get('duration', ''))}",
+                    f"经济峰值：蓝方最大领先 {peaks.get('maxBlueLead', '-')}｜红方最大领先 {peaks.get('maxRedLead', '-')}",
+                ]
+                fb = ov.get("firstBlood")
+                if fb:
+                    lines.append(
+                        f"一血：{fb.get('time')} {fb.get('killer')} 击杀 {fb.get('victim')}"
+                        + ("（单杀）" if fb.get("solo") else "")
+                        + (f" @{fb.get('zone')}" if fb.get("zone") else "")
+                    )
+                if ov.get("laningHeadline"):
+                    lines.append(f"对线期：{ov['laningHeadline']}")
+                tps = ov.get("turningPointsTop3") or []
+                if tps:
+                    lines.append("经济拐点 Top 3：")
+                    for tp in tps:
+                        lines.append(f"  {tp.get('rank')}. {tp.get('summary')}")
+                objs = ov.get("objectiveFights") or []
+                if objs:
+                    lines.append(f"资源团节点（共 {len(objs)} 场）：")
+                    for ob in objs[:6]:
+                        tag = "爆发团战" if ob.get("contested") else "无伤控图"
+                        lines.append(
+                            f"  #{ob.get('id')} {ob.get('time')} {ob.get('objective')} → {ob.get('winner')}（{ob.get('kills')}，{tag}）"
+                        )
+                lines.append("提示：直接 @小乐 追问「复盘这把小龙团/对线期/我为什么老死」，将按需调取专项低 token 切片。")
+                await self._send_command_reply(event, "\n".join(lines))
+            except Exception as exc:
+                await self._send_command_reply(event, f"查询时间线失败：{exc}")
             return
 
         if sub == "synergy":

@@ -121,20 +121,152 @@
           </div>
         </section>
 
-        <!-- Timeline Gold Diff Curve -->
+        <!-- Timeline Gold Diff Curve, Turning Points & Resource Fights -->
         <section v-if="timelineOption" class="ui-card overflow-hidden">
           <div class="lc-panel-header flex-wrap">
             <div class="flex items-center gap-2">
               <TrendingUp class="w-4 h-4 text-lc-cobalt shrink-0" />
-              <h3 class="text-sm font-bold text-lc-text">全队经济差走势（蓝方视角）</h3>
+              <h3 class="text-sm font-bold text-lc-text">全队经济差走势与节奏复盘（蓝方视角）</h3>
             </div>
             <div class="text-xs lc-tabular text-lc-muted">
               {{ matchDetail.timeline?.frames?.length || 0 }} 分钟节点 · {{ matchDetail.timeline?.key_events?.length || 0 }} 个关键事件
             </div>
           </div>
-          <div class="p-4 bg-lc-surface">
+
+          <div class="p-4 bg-lc-surface flex flex-col gap-4">
+            <!-- Overview bar when precomputed timelineAnalysis is present -->
+            <div v-if="shareTimelineAnalysis?.overview" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div class="rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5">
+                <div class="text-[10px] text-lc-muted">经济极值</div>
+                <div class="font-semibold lc-tabular mt-0.5 flex flex-wrap gap-1.5">
+                  <span class="text-lc-cobalt">
+                    <template v-if="shareTimelineAnalysis.overview.maxBlueLead.goldDiffBlue > 0">
+                      蓝 +{{ shareTimelineAnalysis.overview.maxBlueLead.goldDiffBlue.toLocaleString() }} ({{ shareTimelineAnalysis.overview.maxBlueLead.mmSs }})
+                    </template>
+                    <template v-else>蓝 未领先</template>
+                  </span>
+                  <span class="text-lc-ink-subtle">/</span>
+                  <span class="text-lc-vermilion">
+                    <template v-if="shareTimelineAnalysis.overview.maxRedLead.goldDiffBlue < 0">
+                      红 +{{ Math.abs(shareTimelineAnalysis.overview.maxRedLead.goldDiffBlue).toLocaleString() }} ({{ shareTimelineAnalysis.overview.maxRedLead.mmSs }})
+                    </template>
+                    <template v-else>红 未领先</template>
+                  </span>
+                </div>
+              </div>
+              <div class="rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5">
+                <div class="text-[10px] text-lc-muted">一血节点</div>
+                <div v-if="shareTimelineAnalysis.overview.firstBlood" class="font-semibold mt-0.5 truncate">
+                  <span class="lc-tabular text-lc-ochre mr-1">{{ shareTimelineAnalysis.overview.firstBlood.mmSs }}</span>
+                  <span>{{ formatShareCompactPlayer(shareTimelineAnalysis.overview.firstBlood.killer) }}</span>
+                  <span class="text-lc-muted mx-1">→</span>
+                  <span>{{ formatShareCompactPlayer(shareTimelineAnalysis.overview.firstBlood.victim) }}</span>
+                </div>
+                <div v-else class="text-lc-muted mt-0.5">无击杀记录</div>
+              </div>
+              <div class="rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5">
+                <div class="text-[10px] text-lc-muted">对线期概览</div>
+                <div class="font-semibold mt-0.5 truncate" :title="shareTimelineAnalysis.overview.laningHeadline">
+                  {{ shareTimelineAnalysis.overview.laningHeadline || `资源团 ${shareTimelineAnalysis.objectives.totalFights} 场` }}
+                </div>
+              </div>
+            </div>
+
             <div class="relative h-56 w-full">
               <BaseChart :option="timelineOption" />
+            </div>
+
+            <!-- Turning points Top 3 -->
+            <div v-if="shareTimelineAnalysis?.turningPoints?.turningPoints?.length" class="flex flex-col gap-2">
+              <div class="text-xs font-bold text-lc-text">经济拐点 Top 3</div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                <div
+                  v-for="tp in shareTimelineAnalysis.turningPoints.turningPoints"
+                  :key="tp.rank"
+                  class="rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5 text-xs flex flex-col gap-1"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold lc-tabular text-lc-text">#{{ tp.rank }} {{ tp.startMmSs }}-{{ tp.endMmSs }}</span>
+                    <span
+                      class="lc-badge lc-tabular"
+                      :class="tp.beneficiaryTeam === 100 ? 'lc-badge-cobalt' : 'lc-badge-vermilion'"
+                    >
+                      {{ tp.beneficiaryTeam === 100 ? '蓝' : '红' }} +{{ Math.abs(tp.goldSwingBlue).toLocaleString() }}G
+                    </span>
+                  </div>
+                  <div class="text-[11px] text-lc-text-secondary leading-relaxed">{{ tp.summary }}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Resource fights clusters -->
+            <div v-if="shareTimelineAnalysis?.objectives?.fights?.length" class="flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-lc-text">资源团节点（±45s 聚类）</span>
+                <span class="text-[11px] text-lc-muted lc-tabular">
+                  共 {{ shareTimelineAnalysis.objectives.totalFights }} 场 · 爆发团战 {{ shareTimelineAnalysis.objectives.contestedFights }} 场
+                </span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <div
+                  v-for="fight in shareTimelineAnalysis.objectives.fights"
+                  :key="fight.fightIndex"
+                  class="rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5 text-xs flex flex-col gap-1.5"
+                >
+                  <div class="flex items-center justify-between flex-wrap gap-1.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="lc-badge lc-tabular font-bold">{{ fight.mmSs }}</span>
+                      <span
+                        class="lc-badge"
+                        :class="fight.securedByTeam === 100 ? 'lc-badge-cobalt' : 'lc-badge-vermilion'"
+                      >
+                        {{ fight.securedByTeam === 100 ? '蓝方' : '红方' }} · {{ fight.objectiveLabel }}
+                        <template v-if="fight.splitNote"> ({{ fight.splitNote }})</template>
+                      </span>
+                      <span class="lc-badge" :class="fight.contested ? 'lc-badge-ochre' : ''">
+                        {{ fight.contested ? `击杀 蓝${fight.killsBlue}-红${fight.killsRed}` : '无伤控图' }}
+                      </span>
+                    </div>
+                    <span
+                      v-if="Math.abs(fight.goldSwingBlue) >= 200"
+                      class="text-[11px] font-bold lc-tabular"
+                      :class="fight.goldSwingBlue >= 0 ? 'text-lc-cobalt' : 'text-lc-vermilion'"
+                    >
+                      {{ fight.goldSwingBlue >= 0 ? `蓝 +${fight.goldSwingBlue}` : `红 +${Math.abs(fight.goldSwingBlue)}` }}G
+                    </span>
+                  </div>
+                  <div
+                    v-if="fight.preFightVision.blueWardsPlaced + fight.preFightVision.redWardsPlaced + fight.preFightVision.blueWardsKilled + fight.preFightVision.redWardsKilled > 0"
+                    class="text-[11px] text-lc-text-secondary lc-tabular"
+                  >
+                    团前60s视野：蓝插{{ fight.preFightVision.blueWardsPlaced }}(真{{ fight.preFightVision.blueControlWards }})/排{{ fight.preFightVision.blueWardsKilled }} vs 红插{{ fight.preFightVision.redWardsPlaced }}(真{{ fight.preFightVision.redControlWards }})/排{{ fight.preFightVision.redWardsKilled }}
+                  </div>
+                  <div v-if="fight.firstDeath" class="text-[11px] text-lc-text">
+                    <span class="text-lc-vermilion font-semibold mr-1">先手阵亡</span>
+                    <span class="lc-tabular text-lc-muted mr-1">{{ fight.firstDeath.mmSs }}</span>
+                    <span class="font-semibold">{{ formatShareCompactPlayer(fight.firstDeath.victim, true) }}</span>
+                  </div>
+                  <div v-if="fight.postFightStructures?.length" class="text-[11px] text-lc-sage lc-tabular">
+                    团后60s推进：{{ fight.postFightStructures.map((s) => `${s.mmSs} ${s.team === 100 ? '蓝' : '红'}${s.label}`).join(' · ') }}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Exact mm:ss key events -->
+            <div v-if="shareTimelineHighlights.length > 0" class="flex flex-col gap-1.5">
+              <div class="text-xs font-semibold text-lc-text">关键节奏节点（mm:ss）</div>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="(ev, idx) in shareTimelineHighlights"
+                  :key="idx"
+                  class="lc-badge"
+                  :class="ev.toneClass"
+                >
+                  <span class="lc-tabular font-bold">{{ ev.mmSs }}</span>
+                  <span>{{ ev.label }}</span>
+                </span>
+              </div>
             </div>
           </div>
         </section>
@@ -189,12 +321,12 @@
                   />
                   <div class="min-w-0">
                     <div class="text-xs sm:text-sm font-bold text-lc-text truncate">
-                      {{ p.riot_id_game_name || p.summoner_name || p.champion_name || '召唤师' }}
+                      {{ formatSharePlayerName(p.riot_id_game_name || p.summoner_name, p.champion_id, p.champion_name, { fallback: '召唤师', hasTagLine: Boolean(p.riot_id_tagline) }) }}
                       <span v-if="p.riot_id_tagline" class="text-lc-muted font-normal text-xs">#{{ p.riot_id_tagline }}</span>
                     </div>
                     <div class="text-[11px] text-lc-muted flex items-center gap-1.5 mt-0.5">
-                      <span>{{ gameDataService.getChampionName(p.champion_id) || p.champion_name }}</span>
-                      <span v-if="p.position">· {{ getPositionName(p.position) }}</span>
+                      <span>{{ resolveChampionZh(p.champion_id, p.champion_name) }}</span>
+                      <span v-if="p.position && p.position !== 'NONE' && p.position !== 'INVALID'">· {{ getPositionName(p.position) }}</span>
                     </div>
                   </div>
                 </div>
@@ -457,7 +589,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { AlertCircle, ArrowUpRight, Check, Copy, Loader2, Moon, Sun, TrendingUp } from 'lucide-vue-next';
-import { HubApiClient, type HubShareRecord, type MatchFullDetail, type PlayerDataset } from '../core/providers';
+import { HubApiClient, type CompactPlayerRef, type HubShareRecord, type MatchFullDetail, type PlayerDataset } from '../core/providers';
 import { gameDataService } from '../core/services/game-data';
 import { PluginEngine } from '../core/plugins/engine';
 import type { PluginConfig, RenderResult } from '../core/plugins/types';
@@ -523,6 +655,167 @@ const matchDetail = computed<MatchFullDetail | null>(() => {
   if (share.value?.kind !== 'match') return null;
   const p = share.value.payload;
   return p && p.match_info && Array.isArray(p.participants) ? (p as MatchFullDetail) : null;
+});
+
+const shareTimelineAnalysis = computed(() => matchDetail.value?.timelineAnalysis || null);
+
+const MASKED_STRANGER_RE = /^(路人|匿名玩家|玩家|召唤师)\s*[(（]\s*([^)）]+)\s*[)）]$/;
+const ASCII_CHAMPION_ALIAS_RE = /^[A-Za-z0-9_ '.\-&]+$/;
+const FALLBACK_CHAMPION_ID_RE = /^英雄\s*\d+$/;
+
+const normalizeToken = (s?: string | null): string =>
+  String(s || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff]/g, '');
+
+const resolveChampionZh = (championId?: number | null, fallbackName?: string | null): string => {
+  const fromDict = gameDataService.findChampionName(championId, fallbackName);
+  if (fromDict) {
+    return fromDict;
+  }
+  const fallback = fallbackName?.trim() || '';
+  if (fallback) return fallback;
+  if (championId && championId > 0) return `英雄 ${championId}`;
+  return '';
+};
+
+const isMaskedChampionInner = (
+  inner: string,
+  championName?: string | null,
+  champZh?: string
+): boolean => {
+  if (!inner) return false;
+  if (ASCII_CHAMPION_ALIAS_RE.test(inner) || FALLBACK_CHAMPION_ID_RE.test(inner)) {
+    return true;
+  }
+  const normInner = normalizeToken(inner);
+  if (!normInner) return false;
+  if (champZh && normInner === normalizeToken(champZh)) {
+    return true;
+  }
+  if (championName && normInner === normalizeToken(championName)) {
+    return true;
+  }
+  return Boolean(gameDataService.findChampionName(null, inner));
+};
+
+const formatSharePlayerName = (
+  rawName?: string | null,
+  championId?: number | null,
+  championName?: string | null,
+  options?: { withChampion?: boolean; fallback?: string; hasTagLine?: boolean }
+): string => {
+  const withChampion = Boolean(options?.withChampion);
+  const fallback = options?.fallback ?? '未知';
+  const hasTagLine = Boolean(options?.hasTagLine);
+  const text = String(rawName || '').trim();
+  const champZh = resolveChampionZh(championId, championName);
+
+  const match = !hasTagLine && text ? MASKED_STRANGER_RE.exec(text) : null;
+  if (match) {
+    const prefix = match[1];
+    const inner = match[2].trim();
+    if (isMaskedChampionInner(inner, championName, champZh)) {
+      const label = resolveChampionZh(championId, inner || championName);
+      return label ? `${prefix}（${label}）` : prefix;
+    }
+  }
+
+  if (!text) {
+    return champZh ? `路人（${champZh}）` : fallback;
+  }
+
+  if (
+    withChampion &&
+    champZh &&
+    text !== champZh &&
+    !text.includes(`(${champZh})`) &&
+    !text.includes(`（${champZh}）`)
+  ) {
+    return `${text}(${champZh})`;
+  }
+  return text;
+};
+
+const formatShareCompactPlayer = (
+  player?: CompactPlayerRef | null,
+  withChampion = false
+): string => {
+  if (!player) return '未知';
+  return formatSharePlayerName(player.name, player.championId, player.championName, {
+    withChampion,
+    fallback: '未知',
+  });
+};
+
+const formatMmSs = (ms: number) => {
+  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
+const shareTimelineHighlights = computed(() => {
+  const events = matchDetail.value?.timeline?.key_events || [];
+  if (events.length === 0) return [];
+  const monsterMap: Record<string, string> = {
+    BARON_NASHOR: '纳什男爵',
+    DRAGON: '元素亚龙',
+    RIFTHERALD: '峡谷先锋',
+    HORDE: '虚空巢虫',
+    ATAKHAN: '厄塔汗',
+  };
+  const dragonSubMap: Record<string, string> = {
+    ELDER_DRAGON: '远古巨龙',
+    FIRE_DRAGON: '炼狱亚龙',
+    WATER_DRAGON: '海洋亚龙',
+    EARTH_DRAGON: '山脉亚龙',
+    AIR_DRAGON: '云端亚龙',
+    HEXTECH_DRAGON: '海克斯亚龙',
+    CHEMTECH_DRAGON: '炼金亚龙',
+  };
+  return events
+    .filter(
+      (e) =>
+        e.event_type === 'ELITE_MONSTER_KILL' ||
+        e.event_type === 'BUILDING_KILL' ||
+        (e.event_type === 'CHAMPION_SPECIAL_KILL' &&
+          (e.kill_type === 'KILL_FIRST_BLOOD' || (e.multi_kill_length || 0) >= 3))
+    )
+    .slice(0, 24)
+    .map((e) => {
+      let team: number | null = null;
+      if (e.event_type === 'BUILDING_KILL') {
+        if (e.killer_id && e.killer_id >= 1 && e.killer_id <= 5) team = 100;
+        else if (e.killer_id && e.killer_id >= 6 && e.killer_id <= 10) team = 200;
+        else if (e.team_id === 100) team = 200;
+        else if (e.team_id === 200) team = 100;
+      } else if (e.killer_id && e.killer_id >= 1 && e.killer_id <= 5) {
+        team = 100;
+      } else if (e.killer_id && e.killer_id >= 6 && e.killer_id <= 10) {
+        team = 200;
+      } else {
+        team = e.team_id ?? null;
+      }
+      let label = '关键事件';
+      if (e.event_type === 'ELITE_MONSTER_KILL') {
+        label =
+          (e.monster_type === 'DRAGON' && dragonSubMap[e.monster_sub_type || '']) ||
+          monsterMap[e.monster_type || ''] ||
+          '史诗野怪';
+      } else if (e.event_type === 'BUILDING_KILL') {
+        label = e.building_type === 'INHIBITOR_BUILDING' ? '摧毁水晶' : '摧毁防御塔';
+      } else if (e.event_type === 'CHAMPION_SPECIAL_KILL') {
+        if (e.kill_type === 'KILL_FIRST_BLOOD') label = '一血';
+        else if (e.multi_kill_length === 3) label = '三杀';
+        else if (e.multi_kill_length === 4) label = '四杀';
+        else if (e.multi_kill_length === 5) label = '五杀';
+      }
+      const toneClass =
+        team === 100 ? 'lc-badge-cobalt' : team === 200 ? 'lc-badge-vermilion' : 'lc-badge-ochre';
+      return { mmSs: formatMmSs(e.timestamp_ms || 0), label, toneClass };
+    });
 });
 
 const maxDamage = computed(() => {

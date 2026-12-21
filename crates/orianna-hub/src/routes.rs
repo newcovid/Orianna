@@ -10,9 +10,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use orianna_core::{
-    describe_schema, parse_sgp_game_summary, parse_sgp_timeline, validate_plugin_config, CoreError,
-    GlobalFilters, MatchBundle, MatchListFilter, OriannaDb, PlayerQueryInput, PluginConfig,
-    PluginDataQuery, PluginFilters, TimelineSummary,
+    analyze_laning_phase, analyze_match_timeline_bundle, analyze_objective_fights,
+    analyze_player_pacing, analyze_timeline_overview, analyze_turning_points, describe_schema,
+    parse_sgp_game_summary, parse_sgp_timeline, validate_plugin_config, CoreError, GlobalFilters,
+    MatchBundle, MatchListFilter, OriannaDb, PlayerQueryInput, PluginConfig, PluginDataQuery,
+    PluginFilters, TimelineSummary,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -187,6 +189,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/matches/count", post(count_matches))
         .route("/matches/{platform_id}/{game_id}", get(get_match_detail))
         .route("/matches/{platform_id}/{game_id}/timeline", get(has_timeline))
+        .route(
+            "/matches/{platform_id}/{game_id}/timeline/analysis",
+            get(get_match_timeline_analysis),
+        )
         .route("/synergy/{puuid}", get(get_synergy))
         .route("/players", get(list_players))
         .route("/stats", get(get_stats))
@@ -201,6 +207,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/bot/group/{group_id}/match/{platform_id}/{game_id}",
             get(bot_group_match_detail),
+        )
+        .route(
+            "/bot/group/{group_id}/match/{platform_id}/{game_id}/timeline/{slice}",
+            get(bot_group_match_timeline_slice),
         )
         .route("/bot/group/{group_id}/synergy", get(bot_group_synergy))
         .route("/bot/group/{group_id}/compare", post(bot_group_compare))
@@ -762,6 +772,27 @@ async fn has_timeline(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct TimelineAnalysisParams {
+    puuid: Option<String>,
+}
+
+async fn get_match_timeline_analysis(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((platform_id, game_id)): Path<(String, i64)>,
+    Query(q): Query<TimelineAnalysisParams>,
+) -> ApiResult<Json<Value>> {
+    let _ident = resolve_user_auth(&state, &headers, Some("stats:read"))?;
+    let detail = state
+        .matches_db
+        .get_match_detail(&platform_id, game_id)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let bundle = detail.and_then(|d| analyze_match_timeline_bundle(&d, q.puuid.as_deref()));
+    Ok(Json(json!(bundle)))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SynergyParams {
     #[serde(default = "default_synergy_limit")]
     limit_games: u32,
@@ -1127,6 +1158,30 @@ async fn bot_group_recent(
         0.0
     };
 
+    let tl_keys: Vec<(String, i64)> = page
+        .items
+        .iter()
+        .map(|m| (m.platform_id.clone(), m.game_id))
+        .collect();
+    let tl_present = state
+        .matches_db
+        .has_timelines_batch(&tl_keys)
+        .unwrap_or_default();
+    let enriched_matches: Vec<Value> = page
+        .items
+        .iter()
+        .map(|m| {
+            let mut val = json!(m);
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert(
+                    "hasTimeline".to_string(),
+                    json!(tl_present.contains(&(m.platform_id.clone(), m.game_id))),
+                );
+            }
+            val
+        })
+        .collect();
+
     let mut share_url: Option<String> = None;
     if q.create_share && games_cnt > 0 {
         if let Some(latest) = page.items.first() {
@@ -1135,12 +1190,21 @@ async fn bot_group_recent(
                 .get_match_detail(&latest.platform_id, latest.game_id)
             {
                 let masked = mask_unauthorized_participants(detail, &state.hub_db, &group_id);
-                let title = format!("{} 最近对局详情", binding.game_name);
-                if let Ok(share) =
-                    state
-                        .hub_db
-                        .create_share("match", &title, &json!(masked), "bot", Some(72))
+                let timeline_analysis = analyze_match_timeline_bundle(&masked, Some(&binding.puuid));
+                let mut share_payload = json!(masked);
+                if let (Some(obj), Some(analysis)) =
+                    (share_payload.as_object_mut(), timeline_analysis)
                 {
+                    obj.insert("timelineAnalysis".to_string(), json!(analysis));
+                }
+                let title = format!("{} 最近对局详情", binding.game_name);
+                if let Ok(share) = state.hub_db.create_share(
+                    "match",
+                    &title,
+                    &share_payload,
+                    "bot",
+                    Some(72),
+                ) {
                     share_url = Some(format!("{}/s/{}", state.config.public_base_url, share.token));
                 }
             }
@@ -1159,7 +1223,7 @@ async fn bot_group_recent(
             "avgKda": (avg_kda * 100.0).round() / 100.0,
             "avgDamage": avg_dmg.round(),
         },
-        "matches": page.items,
+        "matches": enriched_matches,
         "latestMatchShareUrl": share_url,
     })))
 }
@@ -1239,13 +1303,26 @@ async fn bot_group_match_detail(
         return Err(ApiError::forbidden("该对局中不含本群已授权成员"));
     }
 
+    let first_matched_puuid = matched_members
+        .first()
+        .and_then(|m| m.get("puuid"))
+        .and_then(|v| v.as_str())
+        .map(String::from);
+
     let masked = mask_unauthorized_participants(detail, &state.hub_db, &group_id);
+    let timeline_analysis = analyze_match_timeline_bundle(&masked, first_matched_puuid.as_deref());
+    let timeline_overview = timeline_analysis.as_ref().map(|b| b.overview.clone());
+    let mut share_payload = json!(masked);
+    if let (Some(obj), Some(analysis)) = (share_payload.as_object_mut(), timeline_analysis) {
+        obj.insert("timelineAnalysis".to_string(), json!(analysis));
+    }
+
     let share = state
         .hub_db
         .create_share(
             "match",
             &format!("对局复盘 #{}", game_id),
-            &json!(masked),
+            &share_payload,
             "bot",
             Some(72),
         )
@@ -1255,7 +1332,170 @@ async fn bot_group_match_detail(
     Ok(Json(json!({
         "detail": masked,
         "groupMembers": matched_members,
+        "timelineOverview": timeline_overview,
         "shareUrl": share_url,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BotTimelineSliceParams {
+    #[serde(alias = "qq_openid")]
+    qq_openid: Option<String>,
+    #[serde(alias = "prefer_qq_openid")]
+    prefer_qq_openid: Option<String>,
+    puuid: Option<String>,
+    position: Option<String>,
+    objective: Option<String>,
+    #[serde(alias = "fight_index")]
+    fight_index: Option<usize>,
+}
+
+async fn bot_group_match_timeline_slice(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((group_id, platform_id, game_id, slice)): Path<(String, String, i64, String)>,
+    Query(q): Query<BotTimelineSliceParams>,
+) -> ApiResult<Json<Value>> {
+    let _bot = resolve_bot_auth(&state, &headers, Some(&group_id))?;
+    let detail = state
+        .matches_db
+        .get_match_detail(&platform_id, game_id)
+        .map_err(|e| ApiError::internal(e.to_string()))?
+        .ok_or_else(|| ApiError::not_found("未找到该对局记录"))?;
+
+    let auth_bindings = state
+        .hub_db
+        .list_group_authorized_bindings(&group_id)
+        .map_err(ApiError::internal)?;
+    let auth_puuids: HashSet<&str> = auth_bindings.iter().map(|b| b.puuid.as_str()).collect();
+
+    let first_member_puuid: Option<String> = detail
+        .participants
+        .iter()
+        .find(|p| auth_puuids.contains(p.puuid.as_str()))
+        .map(|p| p.puuid.clone());
+
+    if first_member_puuid.is_none() {
+        return Err(ApiError::forbidden("该对局中不含本群已授权成员"));
+    }
+
+    // Resolve optional target member with strict group privacy checks
+    let mut target_puuid: Option<String> = None;
+    if let Some(qq) = q.qq_openid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        match state
+            .hub_db
+            .find_group_binding_by_qq(&group_id, qq)
+            .map_err(ApiError::internal)?
+        {
+            None => {
+                return Ok(Json(json!({
+                    "status": "unbound",
+                    "detail": "该群成员尚未在本群绑定 Riot ID。",
+                })));
+            }
+            Some(b) if !b.share_to_group => {
+                return Ok(Json(json!({
+                    "status": "not_shared",
+                    "detail": "该群成员未开启本群战绩共享权限，不能查看其个人时间线。",
+                })));
+            }
+            Some(b) => target_puuid = Some(b.puuid),
+        }
+    } else if let Some(raw_puuid) = q.puuid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !auth_puuids.contains(raw_puuid) {
+            return Ok(Json(json!({
+                "status": "not_shared",
+                "detail": "目标玩家未向本群授权共享战绩。",
+            })));
+        }
+        target_puuid = Some(raw_puuid.to_string());
+    } else if let Some(pref_qq) = q
+        .prefer_qq_openid
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        // Soft preference (e.g. message sender querying an explicit game_id without target):
+        // select sender only if bound, authorized for group sharing, AND present in this match;
+        // otherwise silently fall back to `first_member_puuid`.
+        if let Ok(Some(b)) = state.hub_db.find_group_binding_by_qq(&group_id, pref_qq) {
+            if b.share_to_group && detail.participants.iter().any(|p| p.puuid == b.puuid) {
+                target_puuid = Some(b.puuid);
+            }
+        }
+    }
+
+    if let Some(ref tp) = target_puuid {
+        if !detail.participants.iter().any(|p| p.puuid == *tp) {
+            return Ok(Json(json!({
+                "status": "not_in_match",
+                "detail": "目标玩家未参与该对局。",
+            })));
+        }
+    }
+
+    let norm_slice = slice.trim().to_lowercase();
+    if !matches!(
+        norm_slice.as_str(),
+        "overview" | "laning" | "objectives" | "turning-points" | "turning_points" | "player"
+    ) {
+        return Err(ApiError::bad_request(format!(
+            "不支持的时间线切片类型: {}（可选: overview, laning, objectives, turning-points, player）",
+            norm_slice
+        )));
+    }
+
+    if detail.timeline.is_none() {
+        return Ok(Json(json!({
+            "status": "no_timeline",
+            "matchInfo": {
+                "platformId": detail.match_info.platform_id,
+                "gameId": detail.match_info.game_id,
+                "queueId": detail.match_info.queue_id,
+                "gameMode": detail.match_info.game_mode,
+                "gameDuration": detail.match_info.game_duration,
+            },
+            "detail": "该对局暂未存储时间线数据。请在 Orianna 桌面端保持连接并同步，或在战绩详情页点击「拉取时间线」后自动推送至云端。",
+        })));
+    }
+
+    // Mask unauthorized stranger identities BEFORE computing any timeline slice!
+    let masked = mask_unauthorized_participants(detail, &state.hub_db, &group_id);
+    let match_info_json = json!({
+        "platformId": masked.match_info.platform_id,
+        "gameId": masked.match_info.game_id,
+        "queueId": masked.match_info.queue_id,
+        "gameMode": masked.match_info.game_mode,
+        "gameDuration": masked.match_info.game_duration,
+        "gameCreation": masked.match_info.game_creation,
+    });
+
+    let payload_val: Value = match norm_slice.as_str() {
+        "overview" => json!(analyze_timeline_overview(&masked)),
+        "laning" => json!(analyze_laning_phase(
+            &masked,
+            target_puuid.as_deref(),
+            q.position.as_deref(),
+        )),
+        "objectives" => json!(analyze_objective_fights(
+            &masked,
+            q.objective.as_deref(),
+            q.fight_index,
+        )),
+        "turning-points" | "turning_points" => json!(analyze_turning_points(&masked)),
+        "player" => {
+            let resolved = target_puuid.or(first_member_puuid).unwrap_or_default();
+            json!(analyze_player_pacing(&masked, &resolved))
+        }
+        _ => unreachable!(),
+    };
+
+    Ok(Json(json!({
+        "status": "available",
+        "slice": norm_slice,
+        "matchInfo": match_info_json,
+        "data": payload_val,
     })))
 }
 

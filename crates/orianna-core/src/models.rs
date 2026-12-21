@@ -110,16 +110,34 @@ pub struct MatchBundle {
     pub participants: Vec<ParticipantRecord>,
 }
 
+pub const TIMELINE_SCHEMA_VERSION: u8 = 2;
+
+fn default_timeline_schema_version() -> u8 {
+    1
+}
+
 /// Compact per-minute snapshot for a participant in a timeline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimelineParticipantPoint {
     pub participant_id: i64,
     pub puuid: String,
     pub total_gold: i64,
+    #[serde(default)]
+    pub current_gold: i64,
     pub xp: i64,
     pub level: i64,
     pub cs: i64,
+    #[serde(default)]
+    pub lane_cs: i64,
+    #[serde(default)]
+    pub jungle_cs: i64,
     pub damage_to_champs: i64,
+    #[serde(default)]
+    pub damage_taken: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,28 +150,112 @@ pub struct TimelineFrameSummary {
     pub participants: Vec<TimelineParticipantPoint>,
 }
 
+/// Aggregated Top-3 lethal damage contributor for a `CHAMPION_KILL` event.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct TimelineDamageSource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub participant_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_type: String,
+    #[serde(default)]
+    pub total_damage: i64,
+    #[serde(default)]
+    pub physical_damage: i64,
+    #[serde(default)]
+    pub magic_damage: i64,
+    #[serde(default)]
+    pub true_damage: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub top_spell: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_slot: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimelineKeyEvent {
     pub timestamp_ms: i64,
     pub event_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub killer_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub victim_id: Option<i64>,
+    #[serde(default)]
     pub assisting_ids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monster_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monster_sub_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub building_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tower_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kill_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multi_kill_length: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounty: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutdown_bounty: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damage_sources: Vec<TimelineDamageSource>,
+}
+
+/// Notable item purchase event (completed items, Tier-2/3 boots, control wards, trinket switches).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TimelineItemEvent {
+    pub timestamp_ms: i64,
+    pub participant_id: i64,
+    pub item_id: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+}
+
+/// Ward placement / kill event for vision rhythm & pre-objective vision analytics.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TimelineWardEvent {
+    pub timestamp_ms: i64,
+    pub event_type: String,
+    pub participant_id: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ward_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<i64>,
+}
+
+/// Key champion level-up milestone (levels 6 / 11 / 16).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TimelineLevelEvent {
+    pub timestamp_ms: i64,
+    pub participant_id: i64,
+    pub level: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimelineSummary {
+    #[serde(default = "default_timeline_schema_version")]
+    pub schema_version: u8,
     pub frame_interval: i64,
     pub frames: Vec<TimelineFrameSummary>,
     pub key_events: Vec<TimelineKeyEvent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub item_events: Vec<TimelineItemEvent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ward_events: Vec<TimelineWardEvent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub level_events: Vec<TimelineLevelEvent>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -712,7 +814,274 @@ pub fn parse_sgp_game_summary(raw: &Value, platform_hint: &str) -> CoreResult<Ma
     })
 }
 
-/// Parse an SGP `DETAILS` timeline payload into a compact, AI/UI-friendly `TimelineSummary`.
+/// Classify notable item purchases worth keeping in compact timeline storage.
+/// Keeps completed legendary/prismatic items, Tier-2/3 boots, Control Wards (2055),
+/// and Trinket switches (3363/3364) while discarding potions, starter items, and sub-components.
+pub fn classify_notable_item(item_id: i64) -> Option<&'static str> {
+    if item_id <= 0 {
+        return None;
+    }
+    if item_id == 2055 {
+        return Some("control_ward");
+    }
+    if matches!(item_id, 3363 | 3364) {
+        return Some("trinket");
+    }
+    if matches!(
+        item_id,
+        3006 | 3008 | 3009 | 3010 | 3013 | 3020 | 3047 | 3111 | 3117 | 3158 | 3170..=3176
+    ) {
+        return Some("boots");
+    }
+    // Basic stats, starters, potions, biscuits, ARAM starters, Arena stat anvils/vouchers, and low-tier components
+    if item_id < 2065 || (220000..=220011).contains(&item_id) {
+        return None;
+    }
+    // Elixirs, consumables, stopwatch/quest shards, yellow trinket, herald eye,
+    // champion-specific free starters (Fiddle/Kalista), ARAM Guardian starters, and legacy support T1/T2
+    if matches!(
+        item_id,
+        2138..=2163
+            | 2403
+            | 2420..=2422
+            | 3112
+            | 3177
+            | 3184
+            | 3330
+            | 3340
+            | 3348
+            | 3349
+            | 3398..=3400
+            | 3430
+            | 3513
+            | 3520
+            | 3599
+            | 3600
+            | 3850
+            | 3851
+            | 3854
+            | 3855
+            | 3858
+            | 3859
+            | 3862
+            | 3863
+            | 7050
+    ) {
+        return None;
+    }
+    // Epic mid-tier sub-components (verified against Riot patch 26.x item catalog)
+    if matches!(
+        item_id,
+        2508 | 3012
+            | 3023
+            | 3024
+            | 3035
+            | 3044
+            | 3051
+            | 3057
+            | 3066
+            | 3067
+            | 3070
+            | 3076
+            | 3077
+            | 3082
+            | 3086
+            | 3105
+            | 3108
+            | 3113
+            | 3114
+            | 3123
+            | 3133
+            | 3134
+            | 3140
+            | 3144
+            | 3145
+            | 3147
+            | 3155
+            | 3191
+            | 3211
+            | 3801
+            | 3802
+            | 3803
+            | 3865
+            | 3866
+            | 3867
+            | 3916
+            | 4630
+            | 4632
+            | 4635
+            | 4638
+            | 4641
+            | 4642
+            | 6029
+            | 6660
+            | 6670
+            | 6677
+            | 6690
+    ) {
+        return None;
+    }
+    Some("completed")
+}
+
+/// Aggregate raw `victimDamageReceived` hit list into compact Top-3 lethal damage contributors.
+fn aggregate_top_damage_sources(ev: &Value) -> Vec<TimelineDamageSource> {
+    let Some(hits) = ev.get("victimDamageReceived").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    if hits.is_empty() {
+        return Vec::new();
+    }
+
+    // Key: (participant_id if > 0 else 0, source_type, source_name)
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    enum SpellBucketKey {
+        BasicAttack,
+        AbilitySlot(i64),
+        Named(String, Option<i64>),
+    }
+
+    struct SpellBucket {
+        total_damage: i64,
+        spell_slot: Option<i64>,
+        best_name: String,
+        best_name_damage: i64,
+    }
+
+    struct Accum {
+        participant_id: Option<i64>,
+        source_name: String,
+        source_type: String,
+        physical: i64,
+        magic: i64,
+        true_dmg: i64,
+        spell_buckets: BTreeMap<SpellBucketKey, SpellBucket>,
+    }
+
+    let mut groups: BTreeMap<(i64, String, String), Accum> = BTreeMap::new();
+
+    for hit in hits {
+        let phys = as_i64(hit.get("physicalDamage")).max(0);
+        let mag = as_i64(hit.get("magicDamage")).max(0);
+        let tru = as_i64(hit.get("trueDamage")).max(0);
+        let total = phys + mag + tru;
+        if total <= 0 {
+            continue;
+        }
+
+        let pid = as_i64(hit.get("participantId"));
+        let raw_type = as_str(hit.get("type")).to_uppercase();
+        let raw_name = as_str(hit.get("name"));
+        let raw_spell = as_str(hit.get("spellName"));
+        let is_basic = as_bool(hit.get("basic"));
+        let raw_slot = hit
+            .get("spellSlot")
+            .and_then(|v| v.as_i64())
+            .filter(|&s| (0..=63).contains(&s));
+
+        let key = if pid > 0 {
+            (pid, String::new(), String::new())
+        } else {
+            (0, raw_type.clone(), raw_name.clone())
+        };
+
+        let entry = groups.entry(key).or_insert_with(|| Accum {
+            participant_id: if pid > 0 { Some(pid) } else { None },
+            source_name: raw_name.clone(),
+            source_type: if !raw_type.is_empty() {
+                raw_type.clone()
+            } else if pid > 0 {
+                "CHAMPION".to_string()
+            } else {
+                "OTHER".to_string()
+            },
+            physical: 0,
+            magic: 0,
+            true_dmg: 0,
+            spell_buckets: BTreeMap::new(),
+        });
+
+        if entry.source_name.is_empty() && !raw_name.is_empty() {
+            entry.source_name = raw_name;
+        }
+        entry.physical += phys;
+        entry.magic += mag;
+        entry.true_dmg += tru;
+
+        let lower_spell = raw_spell.to_ascii_lowercase();
+        let is_ability_slot = raw_slot.is_some_and(|s| (0..=3).contains(&s));
+        let is_basic_hit = !is_ability_slot
+            && (is_basic
+                || lower_spell.ends_with("basicattack")
+                || lower_spell.ends_with("basicattack2")
+                || lower_spell.ends_with("basicattack3")
+                || lower_spell.ends_with("critattack"));
+
+        let bucket_key = if is_basic_hit {
+            Some((
+                SpellBucketKey::BasicAttack,
+                "BASIC_ATTACK".to_string(),
+                None,
+            ))
+        } else if let Some(slot) = raw_slot.filter(|&s| (0..=3).contains(&s)) {
+            Some((SpellBucketKey::AbilitySlot(slot), raw_spell, Some(slot)))
+        } else if !raw_spell.is_empty() || raw_slot.is_some() {
+            Some((
+                SpellBucketKey::Named(raw_spell.clone(), raw_slot),
+                raw_spell,
+                raw_slot,
+            ))
+        } else {
+            None
+        };
+
+        if let Some((bkey, label, slot)) = bucket_key {
+            let bucket = entry.spell_buckets.entry(bkey).or_insert_with(|| SpellBucket {
+                total_damage: 0,
+                spell_slot: slot,
+                best_name: label.clone(),
+                best_name_damage: 0,
+            });
+            bucket.total_damage += total;
+            if !label.is_empty() && (bucket.best_name.is_empty() || total > bucket.best_name_damage)
+            {
+                bucket.best_name = label;
+                bucket.best_name_damage = total;
+            }
+        }
+    }
+
+    let mut out: Vec<TimelineDamageSource> = groups
+        .into_values()
+        .map(|acc| {
+            let total_damage = acc.physical + acc.magic + acc.true_dmg;
+            let (top_spell, spell_slot) = acc
+                .spell_buckets
+                .into_values()
+                .max_by_key(|b| b.total_damage)
+                .map(|b| (b.best_name, b.spell_slot))
+                .unwrap_or_default();
+            TimelineDamageSource {
+                participant_id: acc.participant_id,
+                source_name: acc.source_name,
+                source_type: acc.source_type,
+                total_damage,
+                physical_damage: acc.physical,
+                magic_damage: acc.magic,
+                true_damage: acc.true_dmg,
+                top_spell,
+                spell_slot,
+            }
+        })
+        .collect();
+
+    out.sort_by_key(|a| std::cmp::Reverse(a.total_damage));
+    out.truncate(3);
+    out
+}
+
+/// Parse an SGP `DETAILS` (or unwrapped LCU `/game-timelines/{gameId}`) timeline payload into
+/// a compact, AI/UI-friendly v2 `TimelineSummary`.
 pub fn parse_sgp_timeline(raw: &Value) -> CoreResult<TimelineSummary> {
     let json = raw.get("json").unwrap_or(raw);
     let frame_interval = as_i64(json.get("frameInterval")).max(60_000);
@@ -728,11 +1097,21 @@ pub fn parse_sgp_timeline(raw: &Value) -> CoreResult<TimelineSummary> {
         }
     }
 
-    let mut frames = Vec::new();
-    let mut key_events = Vec::new();
+    let raw_frames = json
+        .get("frames")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| CoreError::InvalidInput("无效时间线数据：缺少 frames 数组".into()))?;
+    if raw_frames.is_empty() {
+        return Err(CoreError::InvalidInput("无效时间线数据：frames 为空".into()));
+    }
 
-    if let Some(raw_frames) = json.get("frames").and_then(|v| v.as_array()) {
-        for (idx, frame) in raw_frames.iter().enumerate() {
+    let mut frames = Vec::with_capacity(raw_frames.len());
+    let mut key_events = Vec::new();
+    let mut item_events: Vec<TimelineItemEvent> = Vec::new();
+    let mut ward_events: Vec<TimelineWardEvent> = Vec::new();
+    let mut level_events: Vec<TimelineLevelEvent> = Vec::new();
+
+    for (idx, frame) in raw_frames.iter().enumerate() {
             let timestamp_ms = as_i64(frame.get("timestamp"));
             let minute = idx as i64;
             let mut blue_gold = 0i64;
@@ -740,16 +1119,28 @@ pub fn parse_sgp_timeline(raw: &Value) -> CoreResult<TimelineSummary> {
             let mut p_points = Vec::new();
 
             if let Some(pf_map) = frame.get("participantFrames").and_then(|v| v.as_object()) {
-                for pf in pf_map.values() {
-                    let pid = as_i64(pf.get("participantId"));
+                for (key_str, pf) in pf_map {
+                    let mut pid = as_i64(pf.get("participantId"));
+                    if pid <= 0 {
+                        pid = key_str.parse::<i64>().unwrap_or(0);
+                    }
                     let total_gold = as_i64(pf.get("totalGold"));
+                    let current_gold = as_i64(pf.get("currentGold"));
                     let xp = as_i64(pf.get("xp"));
                     let level = as_i64(pf.get("level"));
-                    let cs = as_i64(pf.get("minionsKilled")) + as_i64(pf.get("jungleMinionsKilled"));
+                    let lane_cs = as_i64(pf.get("minionsKilled"));
+                    let jungle_cs = as_i64(pf.get("jungleMinionsKilled"));
+                    let cs = lane_cs + jungle_cs;
+                    let dmg_stats = pf.get("damageStats");
                     let dmg = as_i64(
-                        pf.get("damageStats")
-                            .and_then(|d| d.get("totalDamageDoneToChampions")),
+                        dmg_stats.and_then(|d| d.get("totalDamageDoneToChampions")),
                     );
+                    let dmg_taken = as_i64(
+                        dmg_stats.and_then(|d| d.get("totalDamageTaken")),
+                    );
+                    let pos = pf.get("position");
+                    let x = pos.and_then(|p| p.get("x")).map(|v| as_i64(Some(v)));
+                    let y = pos.and_then(|p| p.get("y")).map(|v| as_i64(Some(v)));
 
                     if (1..=5).contains(&pid) {
                         blue_gold += total_gold;
@@ -761,10 +1152,16 @@ pub fn parse_sgp_timeline(raw: &Value) -> CoreResult<TimelineSummary> {
                         participant_id: pid,
                         puuid: pid_to_puuid.get(&pid).cloned().unwrap_or_default(),
                         total_gold,
+                        current_gold,
                         xp,
                         level,
                         cs,
+                        lane_cs,
+                        jungle_cs,
                         damage_to_champs: dmg,
+                        damage_taken: dmg_taken,
+                        x,
+                        y,
                     });
                 }
                 p_points.sort_by_key(|p| p.participant_id);
@@ -782,52 +1179,177 @@ pub fn parse_sgp_timeline(raw: &Value) -> CoreResult<TimelineSummary> {
             if let Some(events) = frame.get("events").and_then(|v| v.as_array()) {
                 for ev in events {
                     let ev_type = as_str(ev.get("type"));
-                    let is_key = matches!(
-                        ev_type.as_str(),
+                    let ts = as_i64(ev.get("timestamp"));
+
+                    match ev_type.as_str() {
                         "CHAMPION_KILL"
-                            | "CHAMPION_SPECIAL_KILL"
-                            | "ELITE_MONSTER_KILL"
-                            | "BUILDING_KILL"
-                            | "TURRET_PLATE_DESTROYED"
-                            | "GAME_END"
-                    );
-                    if !is_key {
-                        continue;
+                        | "CHAMPION_SPECIAL_KILL"
+                        | "ELITE_MONSTER_KILL"
+                        | "BUILDING_KILL"
+                        | "TURRET_PLATE_DESTROYED"
+                        | "GAME_END" => {
+                            let assisting_ids = ev
+                                .get("assistingParticipantIds")
+                                .and_then(|v| v.as_array())
+                                .map(|a| a.iter().map(|x| as_i64(Some(x))).collect())
+                                .unwrap_or_default();
+
+                            let pos = ev.get("position");
+                            let kill_type = ev
+                                .get("killType")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty())
+                                .map(String::from);
+                            let multi_kill_length = ev
+                                .get("multiKillLength")
+                                .map(|v| as_i64(Some(v)))
+                                .filter(|&n| n > 0);
+                            let bounty = if ev_type == "CHAMPION_KILL" {
+                                ev.get("bounty").map(|v| as_i64(Some(v))).filter(|&n| n > 0)
+                            } else {
+                                None
+                            };
+                            let shutdown_bounty = if ev_type == "CHAMPION_KILL" {
+                                ev.get("shutdownBounty")
+                                    .map(|v| as_i64(Some(v)))
+                                    .filter(|&n| n > 0)
+                            } else {
+                                None
+                            };
+                            let damage_sources = if ev_type == "CHAMPION_KILL" {
+                                aggregate_top_damage_sources(ev)
+                            } else {
+                                Vec::new()
+                            };
+
+                            key_events.push(TimelineKeyEvent {
+                                timestamp_ms: ts,
+                                event_type: ev_type,
+                                killer_id: ev.get("killerId").map(|v| as_i64(Some(v))),
+                                victim_id: ev.get("victimId").map(|v| as_i64(Some(v))),
+                                assisting_ids,
+                                team_id: ev
+                                    .get("teamId")
+                                    .or_else(|| ev.get("killerTeamId"))
+                                    .map(|v| as_i64(Some(v))),
+                                monster_type: ev
+                                    .get("monsterType")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from),
+                                monster_sub_type: ev
+                                    .get("monsterSubType")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from),
+                                building_type: ev
+                                    .get("buildingType")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from),
+                                tower_type: ev
+                                    .get("towerType")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from),
+                                lane_type: ev
+                                    .get("laneType")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from),
+                                x: pos.and_then(|p| p.get("x")).map(|v| as_i64(Some(v))),
+                                y: pos.and_then(|p| p.get("y")).map(|v| as_i64(Some(v))),
+                                kill_type,
+                                multi_kill_length,
+                                bounty,
+                                shutdown_bounty,
+                                damage_sources,
+                            });
+                        }
+                        "ITEM_PURCHASED" => {
+                            let pid = as_i64(ev.get("participantId"));
+                            let item_id = as_i64(ev.get("itemId"));
+                            if pid > 0 {
+                                if let Some(category) = classify_notable_item(item_id) {
+                                    item_events.push(TimelineItemEvent {
+                                        timestamp_ms: ts,
+                                        participant_id: pid,
+                                        item_id,
+                                        category: category.to_string(),
+                                    });
+                                }
+                            }
+                        }
+                        "ITEM_UNDO" => {
+                            let pid = as_i64(ev.get("participantId"));
+                            let before_id = as_i64(ev.get("beforeId"));
+                            let after_id = as_i64(ev.get("afterId"));
+                            // Handles both plain buy-undo (afterId == 0) and trinket-swap / upgrade-undo (afterId != 0).
+                            // Sell-undo has beforeId == 0 and is safely ignored.
+                            if pid > 0 && before_id > 0 && before_id != after_id {
+                                if let Some(pos_idx) = item_events
+                                    .iter()
+                                    .rposition(|ie| ie.participant_id == pid && ie.item_id == before_id)
+                                {
+                                    item_events.remove(pos_idx);
+                                }
+                            }
+                        }
+                        "WARD_PLACED" => {
+                            let pid = as_i64(ev.get("creatorId"));
+                            let ward_type = as_str(ev.get("wardType"));
+                            if pid > 0
+                                && !matches!(
+                                    ward_type.as_str(),
+                                    "UNDEFINED" | "TEEMO_MUSHROOM" | "BLUE_TRINKET_SHARD"
+                                )
+                            {
+                                let pos = ev.get("position");
+                                ward_events.push(TimelineWardEvent {
+                                    timestamp_ms: ts,
+                                    event_type: ev_type,
+                                    participant_id: pid,
+                                    ward_type,
+                                    x: pos.and_then(|p| p.get("x")).map(|v| as_i64(Some(v))),
+                                    y: pos.and_then(|p| p.get("y")).map(|v| as_i64(Some(v))),
+                                });
+                            }
+                        }
+                        "WARD_KILL" => {
+                            let pid = as_i64(ev.get("killerId"));
+                            let ward_type = as_str(ev.get("wardType"));
+                            if pid > 0 && !matches!(ward_type.as_str(), "UNDEFINED" | "TEEMO_MUSHROOM")
+                            {
+                                let pos = ev.get("position");
+                                ward_events.push(TimelineWardEvent {
+                                    timestamp_ms: ts,
+                                    event_type: ev_type,
+                                    participant_id: pid,
+                                    ward_type,
+                                    x: pos.and_then(|p| p.get("x")).map(|v| as_i64(Some(v))),
+                                    y: pos.and_then(|p| p.get("y")).map(|v| as_i64(Some(v))),
+                                });
+                            }
+                        }
+                        "LEVEL_UP" => {
+                            let pid = as_i64(ev.get("participantId"));
+                            let level = as_i64(ev.get("level"));
+                            if pid > 0 && matches!(level, 6 | 11 | 16) {
+                                level_events.push(TimelineLevelEvent {
+                                    timestamp_ms: ts,
+                                    participant_id: pid,
+                                    level,
+                                });
+                            }
+                        }
+                        _ => {}
                     }
-
-                    let assisting_ids = ev
-                        .get("assistingParticipantIds")
-                        .and_then(|v| v.as_array())
-                        .map(|a| a.iter().map(|x| as_i64(Some(x))).collect())
-                        .unwrap_or_default();
-
-                    let pos = ev.get("position");
-                    key_events.push(TimelineKeyEvent {
-                        timestamp_ms: as_i64(ev.get("timestamp")),
-                        event_type: ev_type,
-                        killer_id: ev.get("killerId").map(|v| as_i64(Some(v))),
-                        victim_id: ev.get("victimId").map(|v| as_i64(Some(v))),
-                        assisting_ids,
-                        team_id: ev
-                            .get("teamId")
-                            .or_else(|| ev.get("killerTeamId"))
-                            .map(|v| as_i64(Some(v))),
-                        monster_type: ev.get("monsterType").and_then(|v| v.as_str()).map(String::from),
-                        monster_sub_type: ev.get("monsterSubType").and_then(|v| v.as_str()).map(String::from),
-                        building_type: ev.get("buildingType").and_then(|v| v.as_str()).map(String::from),
-                        tower_type: ev.get("towerType").and_then(|v| v.as_str()).map(String::from),
-                        lane_type: ev.get("laneType").and_then(|v| v.as_str()).map(String::from),
-                        x: pos.and_then(|p| p.get("x")).map(|v| as_i64(Some(v))),
-                        y: pos.and_then(|p| p.get("y")).map(|v| as_i64(Some(v))),
-                    });
                 }
             }
         }
-    }
 
     Ok(TimelineSummary {
+        schema_version: TIMELINE_SCHEMA_VERSION,
         frame_interval,
         frames,
         key_events,
+        item_events,
+        ward_events,
+        level_events,
     })
 }

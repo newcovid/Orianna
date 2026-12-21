@@ -541,4 +541,383 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     }
+
+    #[tokio::test]
+    async fn bot_timeline_slices_portal_analysis_and_privacy_masking_e2e() {
+        let state = test_state();
+        let invite_code = state.hub_db.create_invite("tl-test", 2, None).unwrap();
+        let bot_token = state
+            .hub_db
+            .create_bot_token("xiaole", &["group-TL".into()])
+            .unwrap();
+        let app = build_router(state.clone());
+
+        // Register user & create PAT for portal/ingest tests
+        let reg = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/auth/register")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"username": "tluser", "password": "password123", "inviteCode": invite_code}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reg.status(), StatusCode::CREATED);
+        let cookie_pair = reg
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let pat_resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/me/pats")
+                    .header(header::COOKIE, &cookie_pair)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"name": "tl-pat", "scopes": ["ingest:write", "stats:read"]}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let pat = json_body(pat_resp).await["token"].as_str().unwrap().to_string();
+
+        // Bind Alice (shared) & Charlie (unshared) in group-TL
+        for (qq, name, puuid, shared) in [
+            ("QQ_ALICE", "Alice", "puuid-alice", true),
+            ("QQ_CHARLIE", "Charlie", "puuid-charlie", false),
+        ] {
+            let r = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/v1/bot/bind")
+                        .header("x-bot-token", &bot_token)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            json!({
+                                "groupId": "group-TL",
+                                "qqOpenid": qq,
+                                "gameName": name,
+                                "tagLine": "CN1",
+                                "puuid": puuid,
+                                "platformId": "TENCENT_HN1",
+                                "shareToGroup": shared
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+        }
+
+        // Seed 2 matches: 95001 (will have timeline) and 95002 (no timeline)
+        let now_ms = crate::hub_db::now_unix() * 1000;
+        for (gid, offset) in [(95001i64, 120_000i64), (95002i64, 60_000i64)] {
+            let game = orianna_core::parse_sgp_game_summary(
+                &json!({
+                    "json": {
+                        "gameId": gid,
+                        "platformId": "HN1",
+                        "gameCreation": now_ms - offset,
+                        "gameDuration": 1200,
+                        "gameMode": "CLASSIC",
+                        "queueId": 420,
+                        "mapId": 11,
+                        "teams": [],
+                        "participants": [
+                            { "participantId": 1, "teamId": 100, "puuid": "puuid-alice", "riotIdGameName": "Alice", "riotIdTagline": "CN1", "championId": 157, "championName": "Yasuo", "teamPosition": "TOP", "win": true, "kills": 8, "deaths": 1, "assists": 5, "goldEarned": 12000, "totalDamageDealtToChampions": 24000, "visionScore": 24 },
+                            { "participantId": 2, "teamId": 100, "puuid": "puuid-charlie", "riotIdGameName": "Charlie", "riotIdTagline": "CN1", "championId": 64, "championName": "LeeSin", "teamPosition": "JUNGLE", "win": true, "kills": 5, "deaths": 2, "assists": 9, "goldEarned": 10500, "totalDamageDealtToChampions": 16000, "visionScore": 30 },
+                            { "participantId": 3, "teamId": 100, "puuid": "puuid-s3", "riotIdGameName": "SecretMid", "riotIdTagline": "99", "championId": 61, "championName": "Orianna", "teamPosition": "MIDDLE", "win": true, "kills": 4, "deaths": 2, "assists": 8 },
+                            { "participantId": 4, "teamId": 100, "puuid": "puuid-s4", "riotIdGameName": "SecretBot", "riotIdTagline": "99", "championId": 222, "championName": "Jinx", "teamPosition": "BOTTOM", "win": true, "kills": 6, "deaths": 2, "assists": 6 },
+                            { "participantId": 5, "teamId": 100, "puuid": "puuid-s5", "riotIdGameName": "SecretSup", "riotIdTagline": "99", "championId": 412, "championName": "Thresh", "teamPosition": "UTILITY", "win": true, "kills": 1, "deaths": 3, "assists": 16 },
+                            { "participantId": 6, "teamId": 200, "puuid": "puuid-stranger", "riotIdGameName": "SecretEnemyTop", "riotIdTagline": "999", "championId": 238, "championName": "Zed", "teamPosition": "TOP", "win": false, "kills": 2, "deaths": 7, "assists": 1, "goldEarned": 8200, "totalDamageDealtToChampions": 12000, "visionScore": 14 }
+                        ]
+                    }
+                }),
+                "TENCENT_HN1",
+            )
+            .unwrap();
+            state.matches_db.upsert_matches(&[game]).unwrap();
+        }
+
+        // Ingest rich v2 timeline for 95001 via HTTP PAT endpoint
+        let raw_tl = json!({
+            "json": {
+                "frameInterval": 60000,
+                "participants": [
+                    { "participantId": 1, "puuid": "puuid-alice" },
+                    { "participantId": 2, "puuid": "puuid-charlie" },
+                    { "participantId": 6, "puuid": "puuid-stranger" }
+                ],
+                "frames": [
+                    { "timestamp": 0, "participantFrames": { "1": { "participantId": 1, "totalGold": 500, "currentGold": 500, "xp": 0, "level": 1, "minionsKilled": 0, "jungleMinionsKilled": 0 }, "6": { "participantId": 6, "totalGold": 500, "currentGold": 500, "xp": 0, "level": 1, "minionsKilled": 0, "jungleMinionsKilled": 0 } }, "events": [] },
+                    { "timestamp": 300000, "participantFrames": { "1": { "participantId": 1, "totalGold": 2300, "currentGold": 600, "xp": 2100, "level": 5, "minionsKilled": 38, "jungleMinionsKilled": 0 }, "6": { "participantId": 6, "totalGold": 1700, "currentGold": 1450, "xp": 1700, "level": 4, "minionsKilled": 28, "jungleMinionsKilled": 0 } }, "events": [
+                        { "type": "CHAMPION_KILL", "timestamp": 240000, "killerId": 1, "victimId": 6, "assistingParticipantIds": [], "bounty": 300, "position": { "x": 1800, "y": 12200 }, "victimDamageReceived": [{ "basic": false, "physicalDamage": 620, "magicDamage": 0, "trueDamage": 0, "participantId": 1, "name": "Yasuo", "spellName": "YasuoQ3", "type": "CHAMPION" }] },
+                        { "type": "CHAMPION_SPECIAL_KILL", "timestamp": 240000, "killerId": 1, "killType": "KILL_FIRST_BLOOD" }
+                    ] },
+                    { "timestamp": 600000, "participantFrames": { "1": { "participantId": 1, "totalGold": 5100, "currentGold": 1700, "xp": 5400, "level": 9, "minionsKilled": 86, "jungleMinionsKilled": 0 }, "6": { "participantId": 6, "totalGold": 3500, "currentGold": 1500, "xp": 4300, "level": 7, "minionsKilled": 62, "jungleMinionsKilled": 0 } }, "events": [
+                        { "type": "LEVEL_UP", "timestamp": 350000, "participantId": 1, "level": 6 },
+                        { "type": "ITEM_PURCHASED", "timestamp": 580000, "participantId": 1, "itemId": 3078 },
+                        { "type": "WARD_PLACED", "timestamp": 570000, "creatorId": 1, "wardType": "CONTROL_WARD" },
+                        { "type": "ELITE_MONSTER_KILL", "timestamp": 595000, "killerId": 2, "killerTeamId": 100, "monsterType": "DRAGON", "monsterSubType": "WATER_DRAGON", "position": { "x": 9866, "y": 4414 } },
+                        { "type": "CHAMPION_KILL", "timestamp": 590000, "killerId": 1, "victimId": 6, "assistingParticipantIds": [2], "bounty": 300, "position": { "x": 9600, "y": 4500 } }
+                    ] }
+                ]
+            }
+        });
+        let ing_tl = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/ingest/timeline")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", pat))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"platformId": "TENCENT_HN1", "gameId": 95001, "timeline": raw_tl}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ing_tl.status(), StatusCode::OK);
+
+        // 1. Recent endpoint reports hasTimeline accurately
+        let rec_resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/recent?qqOpenid=QQ_ALICE&count=5&createShare=false")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rec_resp.status(), StatusCode::OK);
+        let rec_body = json_body(rec_resp).await;
+        let matches = rec_body["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 2);
+        let m95001 = matches.iter().find(|m| m["game_id"] == 95001).unwrap();
+        let m95002 = matches.iter().find(|m| m["game_id"] == 95002).unwrap();
+        assert_eq!(m95001["hasTimeline"], true);
+        assert_eq!(m95002["hasTimeline"], false);
+
+        // 2. Match without timeline returns status = "no_timeline" cleanly
+        let no_tl = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95002/timeline/overview")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(no_tl.status(), StatusCode::OK);
+        assert_eq!(json_body(no_tl).await["status"], "no_timeline");
+
+        // 3. All 5 slices succeed AND never leak "SecretEnemyTop" or "Charlie"
+        for (slice, qs) in [
+            ("overview", ""),
+            ("laning", "?position=TOP"),
+            ("objectives", "?objective=DRAGON"),
+            ("turning-points", ""),
+            ("player", "?qqOpenid=QQ_ALICE"),
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::get(format!(
+                        "/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001/timeline/{}{}",
+                        slice, qs
+                    ))
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "slice {} failed", slice);
+            let body = json_body(resp).await;
+            assert_eq!(body["status"], "available", "slice {} not available", slice);
+            let serialized = body.to_string();
+            assert!(
+                !serialized.contains("SecretEnemyTop"),
+                "slice {} leaked stranger name: {}",
+                slice,
+                serialized
+            );
+            assert!(
+                !serialized.contains("\"Charlie\""),
+                "slice {} leaked unshared member name: {}",
+                slice,
+                serialized
+            );
+        }
+
+        // 4. Querying unshared member QQ_CHARLIE on player slice is blocked with status="not_shared"
+        let blocked = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001/timeline/player?qqOpenid=QQ_CHARLIE")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked.status(), StatusCode::OK);
+        assert_eq!(json_body(blocked).await["status"], "not_shared");
+
+        // 5. Invalid slice returns 400
+        let invalid = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001/timeline/raw_dump")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+
+        // 6. Portal endpoint returns TimelineAnalysisBundle with PAT auth
+        let portal_resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/matches/TENCENT_HN1/95001/timeline/analysis?puuid=puuid-alice")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", pat))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(portal_resp.status(), StatusCode::OK);
+        let portal_body = json_body(portal_resp).await;
+        assert_eq!(portal_body["overview"]["firstBlood"]["mmSs"], "04:00");
+        assert_eq!(portal_body["playerPacing"]["firstCoreItemMmSs"], "09:40");
+
+        // 7. Bot match detail returns timelineOverview and embeds masked timelineAnalysis in share
+        let det_resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(det_resp.status(), StatusCode::OK);
+        let det = json_body(det_resp).await;
+        assert_eq!(det["timelineOverview"]["firstBlood"]["mmSs"], "04:00");
+        let share_tok = det["shareUrl"].as_str().unwrap().rsplit('/').next().unwrap();
+        let share_resp = app
+            .clone()
+            .oneshot(Request::get(format!("/api/v1/shares/{}", share_tok)).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let share_body = json_body(share_resp).await;
+        assert!(share_body["payload"]["timelineAnalysis"]["objectives"]["fights"].is_array());
+        assert!(share_body["payload"]["timelineAnalysis"]["playerPacing"].is_object());
+        assert!(!share_body.to_string().contains("SecretEnemyTop"));
+
+        // 8. Soft `preferQqOpenid` fallback: unbound or unshared sender querying explicit game_id
+        //    falls back cleanly to authorized match member (Alice) without leaking Charlie's identity
+        let pref_unbound = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001/timeline/player?preferQqOpenid=QQ_UNBOUND_VIEWER")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pref_unbound.status(), StatusCode::OK);
+        let pref_body = json_body(pref_unbound).await;
+        assert_eq!(pref_body["status"], "available");
+        assert_eq!(pref_body["data"]["player"]["name"], "Alice");
+
+        let pref_unshared = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001/timeline/player?preferQqOpenid=QQ_CHARLIE")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pref_unshared.status(), StatusCode::OK);
+        let pref_unshared_body = json_body(pref_unshared).await;
+        assert_eq!(pref_unshared_body["status"], "available");
+        assert_eq!(pref_unshared_body["data"]["player"]["name"], "Alice");
+        assert!(!pref_unshared_body.to_string().contains("\"Charlie\""));
+
+        // 9. snake_case `fight_index` alias works alongside camelCase `fightIndex`
+        let snake_resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/bot/group/group-TL/match/TENCENT_HN1/95001/timeline/objectives?fight_index=1")
+                    .header("x-bot-token", &bot_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(snake_resp.status(), StatusCode::OK);
+        assert_eq!(json_body(snake_resp).await["data"]["fights"].as_array().unwrap().len(), 1);
+
+        // 10. Uploading a legacy v1 summary via PAT must NOT downgrade the existing rich v2 timeline
+        let downgrade_resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/ingest/timeline")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", pat))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "platformId": "TENCENT_HN1",
+                            "gameId": 95001,
+                            "summary": {
+                                "schema_version": 1,
+                                "frame_interval": 60000,
+                                "frames": [
+                                    { "minute": 0, "timestamp_ms": 0, "blue_gold": 2500, "red_gold": 2500, "gold_diff_blue": 0, "participants": [] }
+                                ],
+                                "key_events": []
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(downgrade_resp.status(), StatusCode::OK);
+        let still_v2 = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/matches/TENCENT_HN1/95001/timeline/analysis?puuid=puuid-alice")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", pat))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let still_v2_body = json_body(still_v2).await;
+        assert_eq!(still_v2_body["overview"]["hasRichEvents"], true);
+        assert_eq!(still_v2_body["playerPacing"]["firstCoreItemMmSs"], "09:40");
+    }
 }

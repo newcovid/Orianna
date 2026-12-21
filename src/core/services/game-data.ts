@@ -177,6 +177,17 @@ function isValidSnapshot(snapshot: unknown): snapshot is GameDataCacheSnapshot {
     return Boolean(hasChampions || hasItems);
 }
 
+const CHAMPION_ALIAS_SYNONYMS: Record<string, string> = {
+    wukong: 'monkeyking',
+    renataglasc: 'renata',
+    nunuwillump: 'nunu',
+};
+
+function normalizeChampionAlias(raw: string): string {
+    const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    return CHAMPION_ALIAS_SYNONYMS[cleaned] || cleaned;
+}
+
 class GameDataService {
     public isReady = false;
     private readonly _revision = ref(0);
@@ -187,6 +198,7 @@ class GameDataService {
 
     private items: Record<string, CompactItemEntry> = {};
     private champions: Record<string, CompactChampionEntry> = {};
+    private championsByAlias: Record<string, string> = {};
     private spells: Record<string, CompactSpellEntry> = {};
     private runeIcons: Record<string, string> = {};
     private perks: Record<string, CompactPerkEntry> = {};
@@ -213,11 +225,24 @@ class GameDataService {
         return this.initPromise;
     }
 
+    private rebuildChampionAliasIndex(): void {
+        const aliasMap: Record<string, string> = {};
+        for (const entry of Object.values(this.champions)) {
+            if (!entry?.name) continue;
+            if (entry.id) {
+                const norm = normalizeChampionAlias(entry.id);
+                if (norm) aliasMap[norm] = entry.name;
+            }
+        }
+        this.championsByAlias = aliasMap;
+    }
+
     private hydrateFromSnapshot(snapshot: GameDataCacheSnapshot): void {
         this._version = snapshot.version || DEFAULT_DDRAGON_VERSION;
         this._fetchedAt = snapshot.fetchedAt || 0;
         this.items = snapshot.items || {};
         this.champions = snapshot.champions || {};
+        this.rebuildChampionAliasIndex();
         this.spells = snapshot.spells || {};
         this.runeIcons = snapshot.runeIcons || {};
         this.perks = snapshot.perks || {};
@@ -370,6 +395,7 @@ class GameDataService {
                     }
                 }
                 this.champions = nextChamps;
+                this.rebuildChampionAliasIndex();
                 this.championList = Object.values(this.champions)
                     .map((c) => ({
                         id: Number(c.key),
@@ -513,6 +539,29 @@ class GameDataService {
     public getChampionName(id: string | number): string {
         void this._revision.value;
         return this.champions[String(id)]?.name || `英雄 ${id}`;
+    }
+
+    public findChampionName(
+        id?: string | number | null,
+        alias?: string | null
+    ): string | null {
+        void this._revision.value;
+        if (id !== null && id !== undefined && id !== '' && Number(id) > 0) {
+            const byId = this.champions[String(id)]?.name;
+            if (byId) return byId;
+        }
+        if (alias && alias.trim()) {
+            const norm = normalizeChampionAlias(alias);
+            if (norm) {
+                const byAlias = this.championsByAlias[norm];
+                if (byAlias) return byAlias;
+                if (norm.startsWith('jade')) {
+                    const stripped = this.championsByAlias[norm.slice(4)];
+                    if (stripped) return stripped;
+                }
+            }
+        }
+        return null;
     }
 
     public getSpellName(id: string | number): string {

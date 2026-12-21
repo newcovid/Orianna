@@ -188,23 +188,78 @@ export class LcuSgpIngestor implements MatchIngestor {
 
     async fetchMatchTimeline(
         targetServerId: string | undefined,
-        gameId: number
-    ): Promise<{ serverId: string; timeline: SgpGameDetailsLol }> {
+        gameId: number,
+        options?: { allowLcuFallback?: boolean }
+    ): Promise<{ serverId: string; timeline: SgpGameDetailsLol; source?: 'sgp' | 'lcu' }> {
         const ctx = await this.ensureReady();
         const serverId = targetServerId || ctx.localServerId;
+        const allowLcuFallback = options?.allowLcuFallback !== false;
+        const targetUpper = (targetServerId || '').trim().toUpperCase();
+        const isLocalServer =
+            !targetUpper ||
+            targetUpper === ctx.localServerId.toUpperCase() ||
+            (!!ctx.rsoPlatformId && targetUpper === ctx.rsoPlatformId.trim().toUpperCase());
 
+        const hasTimelineFrames = (raw: any): boolean => {
+            if (!raw || typeof raw !== 'object' || raw.errorCode) return false;
+            const inner = raw.json && typeof raw.json === 'object' ? raw.json : raw;
+            return Array.isArray(inner.frames) && inner.frames.length > 0;
+        };
+
+        let resolvedServerId = serverId;
+
+        const tryLcuFallback = async (): Promise<{
+            serverId: string;
+            timeline: SgpGameDetailsLol;
+            source: 'lcu';
+        } | null> => {
+            if (!allowLcuFallback || !isLocalServer || !lcuApi.isConnected) {
+                return null;
+            }
+            try {
+                const lcuRaw = await lcuApi.getGameTimeline(gameId);
+                if (hasTimelineFrames(lcuRaw)) {
+                    return {
+                        serverId: resolvedServerId,
+                        timeline: lcuRaw as unknown as SgpGameDetailsLol,
+                        source: 'lcu',
+                    };
+                }
+            } catch {
+                // Best-effort LCU fallback; caller will receive the primary SGP error
+            }
+            return null;
+        };
+
+        let responseData: SgpGameDetailsLol | null = null;
         try {
             const response = await sgpApi.getGameDetails(serverId, gameId);
-            return { serverId, timeline: response.data };
+            responseData = response.data;
         } catch (err) {
             if (this.isUnauthorizedError(err)) {
-                const fresh = await this.refreshCredentials();
-                const retryServerId = targetServerId || fresh.localServerId;
-                const response = await sgpApi.getGameDetails(retryServerId, gameId);
-                return { serverId: retryServerId, timeline: response.data };
+                try {
+                    const fresh = await this.refreshCredentials();
+                    resolvedServerId = targetServerId || fresh.localServerId;
+                    const response = await sgpApi.getGameDetails(resolvedServerId, gameId);
+                    responseData = response.data;
+                } catch (retryErr) {
+                    const fallback = await tryLcuFallback();
+                    if (fallback) return fallback;
+                    throw retryErr;
+                }
+            } else {
+                const fallback = await tryLcuFallback();
+                if (fallback) return fallback;
+                throw err;
             }
-            throw err;
         }
+
+        if (hasTimelineFrames(responseData)) {
+            return { serverId: resolvedServerId, timeline: responseData!, source: 'sgp' };
+        }
+        const fallback = await tryLcuFallback();
+        if (fallback) return fallback;
+        throw new Error('时间线数据为空或暂未生成');
     }
 
     async lookupAccountAlias(gameName: string, tagLine?: string): Promise<any[]> {

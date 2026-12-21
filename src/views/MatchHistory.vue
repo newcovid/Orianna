@@ -481,17 +481,27 @@
                         v{{ expandedDetail.match_info.game_version }}
                       </span>
 
-                      <span
-                        v-if="expandedDetail?.timeline"
-                        class="lc-badge lc-badge-sage lc-tabular"
-                      >
-                        已存时间线 · {{ expandedDetail.timeline.frames.length }}帧 / {{ expandedDetail.timeline.key_events.length }}事件
-                      </span>
+                      <template v-if="expandedDetail?.timeline">
+                        <span class="lc-badge lc-badge-sage lc-tabular">
+                          已存时间线 · {{ expandedDetail.timeline.frames.length }}帧 / {{ expandedDetail.timeline.key_events.length }}事件
+                        </span>
+                        <button
+                          v-if="(expandedDetail.timeline.schema_version || 1) < 2 && !userStore.isHubMode && userStore.isLcuConnected && match.platform_id !== 'LEGACY'"
+                          type="button"
+                          @click="handleFetchTimeline(match, true)"
+                          :disabled="isTimelineLoading"
+                          class="ui-btn py-1 px-2 text-[11px]"
+                          title="重新拉取新版时间线以补齐眼位、出装、坐标与致死伤害来源"
+                        >
+                          <Loader2 v-if="isTimelineLoading" class="w-3 h-3 animate-spin" />
+                          <span>{{ isTimelineLoading ? '升级中...' : '升级新版时间线' }}</span>
+                        </button>
+                      </template>
 
                       <button
                         v-else-if="!userStore.isHubMode && userStore.isLcuConnected && match.platform_id !== 'LEGACY'"
                         type="button"
-                        @click="handleFetchTimeline(match)"
+                        @click="handleFetchTimeline(match, false)"
                         :disabled="isTimelineLoading"
                         class="ui-btn ui-btn-ochre py-1 px-2.5 text-xs"
                       >
@@ -706,11 +716,56 @@
                     </div>
                   </div>
 
-                  <!-- Tab 3：时间线经济差与关键事件 -->
+                  <!-- Tab 3：时间线经济差、资源团与关键节点 -->
                   <div
                     v-else-if="detailTab === 'timeline' && expandedDetail?.timeline"
                     class="flex flex-col gap-3"
                   >
+                    <!-- 节奏快览条 -->
+                    <div
+                      v-if="expandedTimelineAnalysis?.overview"
+                      class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"
+                    >
+                      <div class="ui-card-flat p-2.5 bg-lc-surface flex flex-col gap-0.5">
+                        <span class="text-[10px] text-lc-muted">经济极值</span>
+                        <div class="font-semibold lc-tabular text-lc-text flex items-center gap-2 flex-wrap">
+                          <span class="text-lc-cobalt">
+                            <template v-if="expandedTimelineAnalysis.overview.maxBlueLead.goldDiffBlue > 0">
+                              蓝 +{{ expandedTimelineAnalysis.overview.maxBlueLead.goldDiffBlue.toLocaleString() }} ({{ expandedTimelineAnalysis.overview.maxBlueLead.mmSs }})
+                            </template>
+                            <template v-else>蓝 未领先</template>
+                          </span>
+                          <span class="text-lc-ink-subtle">/</span>
+                          <span class="text-lc-vermilion">
+                            <template v-if="expandedTimelineAnalysis.overview.maxRedLead.goldDiffBlue < 0">
+                              红 +{{ Math.abs(expandedTimelineAnalysis.overview.maxRedLead.goldDiffBlue).toLocaleString() }} ({{ expandedTimelineAnalysis.overview.maxRedLead.mmSs }})
+                            </template>
+                            <template v-else>红 未领先</template>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div class="ui-card-flat p-2.5 bg-lc-surface flex flex-col gap-0.5">
+                        <span class="text-[10px] text-lc-muted">一血节点</span>
+                        <div v-if="expandedTimelineAnalysis.overview.firstBlood" class="font-semibold text-lc-text truncate">
+                          <span class="lc-tabular text-lc-ochre mr-1">{{ expandedTimelineAnalysis.overview.firstBlood.mmSs }}</span>
+                          <span>{{ expandedTimelineAnalysis.overview.firstBlood.killer?.name || '未知' }}</span>
+                          <span class="text-lc-muted mx-1">击杀</span>
+                          <span>{{ expandedTimelineAnalysis.overview.firstBlood.victim?.name || '未知' }}</span>
+                          <span v-if="expandedTimelineAnalysis.overview.firstBlood.solo" class="lc-badge lc-badge-ochre ml-1">单杀</span>
+                        </div>
+                        <div v-else class="text-lc-muted">无击杀记录</div>
+                      </div>
+
+                      <div class="ui-card-flat p-2.5 bg-lc-surface flex flex-col gap-0.5">
+                        <span class="text-[10px] text-lc-muted">对线期概览</span>
+                        <div class="font-semibold text-lc-text truncate" :title="expandedTimelineAnalysis.overview.laningHeadline">
+                          {{ expandedTimelineAnalysis.overview.laningHeadline || `资源团 ${expandedTimelineAnalysis.objectives.totalFights} 场` }}
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 经济差曲线 -->
                     <div v-if="timelineOption" class="ui-card-flat p-3.5 bg-lc-surface">
                       <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
                         <div class="flex items-center gap-2">
@@ -728,9 +783,211 @@
                       </div>
                     </div>
 
+                    <!-- 经济拐点 Top 3 -->
+                    <div
+                      v-if="expandedTimelineAnalysis?.turningPoints?.turningPoints?.length"
+                      class="ui-card-flat p-3.5 bg-lc-surface flex flex-col gap-2"
+                    >
+                      <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-lc-text">经济拐点 Top 3</span>
+                        <span class="text-[11px] text-lc-muted">最大单段经济差波动归因</span>
+                      </div>
+                      <div class="grid grid-cols-1 lg:grid-cols-3 gap-2">
+                        <div
+                          v-for="tp in expandedTimelineAnalysis.turningPoints.turningPoints"
+                          :key="tp.rank"
+                          class="rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5 flex flex-col gap-1 text-xs"
+                        >
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="lc-tabular font-bold text-lc-text">
+                              #{{ tp.rank }} · {{ tp.startMmSs }}-{{ tp.endMmSs }}
+                            </span>
+                            <span
+                              class="lc-badge lc-tabular"
+                              :class="tp.beneficiaryTeam === 100 ? 'lc-badge-cobalt' : 'lc-badge-vermilion'"
+                            >
+                              {{ tp.beneficiaryTeam === 100 ? '蓝' : '红' }} +{{ Math.abs(tp.goldSwingBlue).toLocaleString() }}G
+                            </span>
+                          </div>
+                          <div class="text-[11px] text-lc-text-secondary leading-relaxed">
+                            {{ tp.summary }}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 资源团聚类卡片 -->
+                    <div
+                      v-if="expandedTimelineAnalysis?.objectives?.fights?.length"
+                      class="ui-card-flat p-3.5 bg-lc-surface flex flex-col gap-2.5"
+                    >
+                      <div class="flex items-center justify-between flex-wrap gap-2">
+                        <span class="text-xs font-bold text-lc-text">资源团复盘节点（±45s 空间聚类）</span>
+                        <span class="text-[11px] text-lc-muted lc-tabular">
+                          共 {{ expandedTimelineAnalysis.objectives.totalFights }} 场 · 爆发团战 {{ expandedTimelineAnalysis.objectives.contestedFights }} 场
+                        </span>
+                      </div>
+
+                      <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
+                        <div
+                          v-for="fight in expandedTimelineAnalysis.objectives.fights"
+                          :key="fight.fightIndex"
+                          class="rounded-[5px] border border-lc-ink-subtle bg-lc-surface-alt p-2.5 flex flex-col gap-1.5 text-xs"
+                        >
+                          <div class="flex items-center justify-between flex-wrap gap-1.5">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                              <span class="lc-badge lc-tabular font-bold bg-lc-surface border border-lc-ink-subtle text-lc-text">
+                                {{ fight.mmSs }}
+                              </span>
+                              <span
+                                class="lc-badge"
+                                :class="fight.securedByTeam === 100 ? 'lc-badge-cobalt' : 'lc-badge-vermilion'"
+                              >
+                                {{ fight.securedByTeam === 100 ? '蓝方' : '红方' }} · {{ fight.objectiveLabel }}
+                                <template v-if="fight.splitNote"> ({{ fight.splitNote }})</template>
+                              </span>
+                              <span
+                                class="lc-badge"
+                                :class="fight.contested ? 'lc-badge-ochre' : ''"
+                              >
+                                {{ fight.contested ? `击杀 蓝${fight.killsBlue}-红${fight.killsRed}` : '无伤控图' }}
+                              </span>
+                            </div>
+                            <span
+                              v-if="Math.abs(fight.goldSwingBlue) >= 200"
+                              class="text-[11px] font-bold lc-tabular"
+                              :class="fight.goldSwingBlue >= 0 ? 'text-lc-cobalt' : 'text-lc-vermilion'"
+                            >
+                              {{ fight.goldSwingBlue >= 0 ? `蓝 +${fight.goldSwingBlue}` : `红 +${Math.abs(fight.goldSwingBlue)}` }}G
+                            </span>
+                          </div>
+
+                          <div class="text-[11px] text-lc-text-secondary flex flex-wrap gap-x-3 gap-y-1 lc-tabular">
+                            <span v-if="fight.preFightVision.blueWardsPlaced + fight.preFightVision.redWardsPlaced + fight.preFightVision.blueWardsKilled + fight.preFightVision.redWardsKilled > 0">
+                              团前60s视野：蓝插{{ fight.preFightVision.blueWardsPlaced }}(真{{ fight.preFightVision.blueControlWards }})/排{{ fight.preFightVision.blueWardsKilled }} vs 红插{{ fight.preFightVision.redWardsPlaced }}(真{{ fight.preFightVision.redControlWards }})/排{{ fight.preFightVision.redWardsKilled }}
+                            </span>
+                            <span v-if="fight.blueCompletedItems + fight.redCompletedItems > 0">
+                              成装数 蓝{{ fight.blueCompletedItems }}-红{{ fight.redCompletedItems }}
+                            </span>
+                          </div>
+
+                          <div v-if="fight.firstDeath" class="text-[11px] text-lc-text flex flex-wrap items-center gap-1">
+                            <span class="text-lc-vermilion font-semibold">先手阵亡</span>
+                            <span class="lc-tabular text-lc-muted">{{ fight.firstDeath.mmSs }}</span>
+                            <span class="font-semibold">{{ fight.firstDeath.victim.name }}({{ gameDataService.getChampionName(fight.firstDeath.victim.championId) }})</span>
+                            <template v-if="fight.firstDeath.topDamageSources?.length">
+                              <span class="text-lc-muted">←</span>
+                              <span class="text-lc-text-secondary lc-tabular">
+                                {{ fight.firstDeath.topDamageSources.slice(0, 2).map((s) => `${s.championId ? gameDataService.getChampionName(s.championId) : s.sourceName} ${s.totalDamage}`).join(' + ') }}
+                              </span>
+                            </template>
+                          </div>
+
+                          <div v-if="fight.preFightUnspentGold?.length" class="text-[11px] text-lc-ochre lc-tabular">
+                            未花金币提醒：{{ fight.preFightUnspentGold.slice(0, 2).map((u) => `${u.name}(${u.currentGold}G)`).join('、') }}
+                          </div>
+
+                          <div v-if="fight.postFightStructures?.length" class="text-[11px] text-lc-sage lc-tabular">
+                            团后60s推进：{{ fight.postFightStructures.map((s) => `${s.mmSs} ${s.team === 100 ? '蓝' : '红'}${s.label}`).join(' · ') }}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 对线期 5/10/14 分钟对位对比 -->
+                    <div
+                      v-if="expandedTimelineAnalysis?.laning?.isSummonersRift && expandedTimelineAnalysis.laning.laneMatchups?.length"
+                      class="ui-card-flat p-3.5 bg-lc-surface flex flex-col gap-2"
+                    >
+                      <div class="flex items-center justify-between flex-wrap gap-2">
+                        <span class="text-xs font-bold text-lc-text">对线期对位切片（5 / 10 / 14 分钟）</span>
+                        <span class="text-[11px] text-lc-muted lc-tabular">
+                          镀层 蓝 {{ expandedTimelineAnalysis.laning.turretPlates.blueTotal }} - {{ expandedTimelineAnalysis.laning.turretPlates.redTotal }} 红
+                        </span>
+                      </div>
+                      <div class="divide-y divide-lc-ink-subtle border border-lc-ink-subtle rounded-[4px] overflow-hidden">
+                        <div
+                          v-for="lm in expandedTimelineAnalysis.laning.laneMatchups"
+                          :key="lm.position"
+                          class="px-2.5 py-2 bg-lc-surface-alt flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div class="flex items-center gap-2 min-w-44">
+                            <span class="lc-badge w-10 justify-center shrink-0">{{ getPositionName(lm.position) }}</span>
+                            <img :src="gameDataService.getChampionIcon(lm.blue.championId)" class="w-5 h-5 rounded-[3px] border border-lc-cobalt/50" />
+                            <span class="font-semibold text-lc-cobalt truncate max-w-20">{{ lm.blue.name }}</span>
+                            <span class="text-lc-muted">vs</span>
+                            <img :src="gameDataService.getChampionIcon(lm.red.championId)" class="w-5 h-5 rounded-[3px] border border-lc-vermilion/50" />
+                            <span class="font-semibold text-lc-vermilion truncate max-w-20">{{ lm.red.name }}</span>
+                          </div>
+                          <div class="flex items-center flex-wrap gap-2 lc-tabular">
+                            <span
+                              v-for="sn in lm.snapshots"
+                              :key="sn.minute"
+                              class="px-1.5 py-0.5 rounded-[3px] bg-lc-surface border border-lc-ink-subtle"
+                            >
+                              {{ sn.minute }}m:
+                              <strong :class="sn.goldDiff >= 0 ? 'text-lc-cobalt' : 'text-lc-vermilion'">
+                                {{ sn.goldDiff >= 0 ? `+${sn.goldDiff}` : sn.goldDiff }}G
+                              </strong>
+                              <span class="text-lc-muted ml-1">({{ sn.csDiff >= 0 ? `+${sn.csDiff}` : sn.csDiff }}刀)</span>
+                            </span>
+                            <span v-if="lm.blueLv6MmSs || lm.redLv6MmSs" class="text-lc-muted">
+                              6级 {{ lm.blueLv6MmSs || '-' }}/{{ lm.redLv6MmSs || '-' }}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 当前视角玩家出装与等级节点 -->
+                    <div
+                      v-if="expandedTimelineAnalysis?.playerPacing && (expandedTimelineAnalysis.playerPacing.itemTimings.length > 0 || expandedTimelineAnalysis.playerPacing.levelMilestones.length > 0)"
+                      class="ui-card-flat p-3.5 bg-lc-surface flex flex-col gap-2"
+                    >
+                      <div class="flex items-center justify-between flex-wrap gap-2">
+                        <span class="text-xs font-bold text-lc-text">
+                          个人成装与等级节奏 · {{ expandedTimelineAnalysis.playerPacing.player.name }}
+                        </span>
+                        <span class="text-[11px] text-lc-muted lc-tabular">
+                          真眼 {{ expandedTimelineAnalysis.playerPacing.controlWardsBought }} 个
+                          <template v-if="expandedTimelineAnalysis.playerPacing.firstCoreItemMmSs">
+                            · 首件成装 {{ expandedTimelineAnalysis.playerPacing.firstCoreItemMmSs }}
+                          </template>
+                        </span>
+                      </div>
+                      <div v-if="expandedTimelineAnalysis.playerPacing.itemTimings.length > 0" class="flex flex-wrap items-center gap-2">
+                        <div
+                          v-for="(it, idx) in expandedTimelineAnalysis.playerPacing.itemTimings"
+                          :key="`${it.timestampMs}-${it.itemId}-${idx}`"
+                          class="inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] border border-lc-ink-subtle bg-lc-surface-alt text-[11px]"
+                        >
+                          <img
+                            :src="gameDataService.getItemIcon(it.itemId)"
+                            class="w-4.5 h-4.5 rounded-[3px] border border-lc-ink-subtle object-cover"
+                            @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
+                          />
+                          <span class="font-medium text-lc-text">{{ gameDataService.getItemName(it.itemId) }}</span>
+                          <span class="lc-tabular font-bold text-lc-cobalt">{{ it.mmSs }}</span>
+                        </div>
+                      </div>
+                      <div v-if="expandedTimelineAnalysis.playerPacing.levelMilestones.length > 0" class="flex flex-wrap items-center gap-1.5 text-[11px] lc-tabular">
+                        <span
+                          v-for="lv in expandedTimelineAnalysis.playerPacing.levelMilestones"
+                          :key="lv.level"
+                          class="lc-badge"
+                        >
+                          Lv{{ lv.level }} @ {{ lv.mmSs }}
+                          <template v-if="lv.diffVsOpponentSec != null">
+                            ({{ lv.diffVsOpponentSec < 0 ? `快${Math.abs(lv.diffVsOpponentSec)}s` : lv.diffVsOpponentSec > 0 ? `慢${lv.diffVsOpponentSec}s` : '同步' }})
+                          </template>
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- 精确 mm:ss 关键事件流 -->
                     <div v-if="timelineHighlights.length > 0" class="ui-card-flat p-3.5 bg-lc-surface">
                       <div class="flex items-center justify-between mb-2">
-                        <span class="text-xs font-semibold text-lc-text">关键节奏事件</span>
+                        <span class="text-xs font-semibold text-lc-text">关键节奏事件（精确 mm:ss）</span>
                         <span class="text-[11px] text-lc-muted lc-tabular">
                           共 {{ expandedDetail.timeline.key_events.length }} 项
                         </span>
@@ -742,7 +999,7 @@
                           class="lc-badge"
                           :class="ev.toneClass"
                         >
-                          <span class="lc-tabular font-bold">{{ ev.minute }}m</span>
+                          <span class="lc-tabular font-bold">{{ ev.mmSs }}</span>
                           <span>{{ ev.label }}</span>
                         </span>
                       </div>
@@ -788,7 +1045,12 @@ import {
   Activity,
   TrendingUp,
 } from 'lucide-vue-next';
-import { dataProvider, type MatchFullDetail, type TeamRecord } from '../core/providers';
+import {
+  dataProvider,
+  type MatchFullDetail,
+  type TeamRecord,
+  type TimelineAnalysisBundle,
+} from '../core/providers';
 import { gameDataService } from '../core/services/game-data';
 import { syncService } from '../core/services/sync';
 import { useUserStore } from '../store/user';
@@ -804,6 +1066,7 @@ const isCloudSyncing = computed(() => userStore.isSyncing);
 const serverExhausted = ref(false);
 const expandedIndex = ref<number | null>(null);
 const expandedDetail = ref<MatchFullDetail | null>(null);
+const expandedTimelineAnalysis = ref<TimelineAnalysisBundle | null>(null);
 const detailTab = ref<'scoreboard' | 'metrics' | 'timeline'>('scoreboard');
 const isTimelineLoading = ref(false);
 
@@ -938,6 +1201,13 @@ const timelineOption = computed(() => {
   };
 });
 
+const formatMmSs = (ms: number) => {
+  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
 const timelineHighlights = computed(() => {
   const events = expandedDetail.value?.timeline?.key_events || [];
   if (events.length === 0) return [];
@@ -949,26 +1219,63 @@ const timelineHighlights = computed(() => {
     HORDE: '虚空巢虫',
     ATAKHAN: '厄塔汗',
   };
+  const dragonSubMap: Record<string, string> = {
+    ELDER_DRAGON: '远古巨龙',
+    FIRE_DRAGON: '炼狱亚龙',
+    WATER_DRAGON: '海洋亚龙',
+    EARTH_DRAGON: '山脉亚龙',
+    AIR_DRAGON: '云端亚龙',
+    HEXTECH_DRAGON: '海克斯亚龙',
+    CHEMTECH_DRAGON: '炼金亚龙',
+  };
 
   return events
-    .filter((e) => e.event_type === 'ELITE_MONSTER_KILL' || e.event_type === 'BUILDING_KILL')
-    .slice(0, 18)
+    .filter(
+      (e) =>
+        e.event_type === 'ELITE_MONSTER_KILL' ||
+        e.event_type === 'BUILDING_KILL' ||
+        (e.event_type === 'CHAMPION_SPECIAL_KILL' &&
+          (e.kill_type === 'KILL_FIRST_BLOOD' || (e.multi_kill_length || 0) >= 3))
+    )
+    .slice(0, 24)
     .map((e) => {
-      const minute = Math.floor((e.timestamp_ms || 0) / 60000);
-      const isBlue = e.team_id === 100;
-      const isRed = e.team_id === 200;
+      const mmSs = formatMmSs(e.timestamp_ms || 0);
+      let actingTeam: number | null = null;
+      if (e.event_type === 'BUILDING_KILL') {
+        if (e.killer_id && e.killer_id >= 1 && e.killer_id <= 5) actingTeam = 100;
+        else if (e.killer_id && e.killer_id >= 6 && e.killer_id <= 10) actingTeam = 200;
+        else if (e.team_id === 100) actingTeam = 200;
+        else if (e.team_id === 200) actingTeam = 100;
+      } else if (e.killer_id && e.killer_id >= 1 && e.killer_id <= 5) {
+        actingTeam = 100;
+      } else if (e.killer_id && e.killer_id >= 6 && e.killer_id <= 10) {
+        actingTeam = 200;
+      } else {
+        actingTeam = e.team_id ?? null;
+      }
+
       let label = e.event_type;
       if (e.event_type === 'ELITE_MONSTER_KILL') {
-        label = monsterMap[e.monster_type || ''] || e.monster_type || '史诗野怪';
+        label =
+          (e.monster_type === 'DRAGON' && dragonSubMap[e.monster_sub_type || '']) ||
+          monsterMap[e.monster_type || ''] ||
+          e.monster_type ||
+          '史诗野怪';
       } else if (e.event_type === 'BUILDING_KILL') {
         label = e.building_type === 'INHIBITOR_BUILDING' ? '摧毁水晶' : '摧毁防御塔';
+      } else if (e.event_type === 'CHAMPION_SPECIAL_KILL') {
+        if (e.kill_type === 'KILL_FIRST_BLOOD') label = '一血';
+        else if (e.multi_kill_length === 3) label = '三杀';
+        else if (e.multi_kill_length === 4) label = '四杀';
+        else if (e.multi_kill_length === 5) label = '五杀';
       }
-      const toneClass = isBlue
-        ? 'lc-badge-cobalt'
-        : isRed
-          ? 'lc-badge-vermilion'
-          : 'lc-badge-ochre';
-      return { minute, label, toneClass };
+      const toneClass =
+        actingTeam === 100
+          ? 'lc-badge-cobalt'
+          : actingTeam === 200
+            ? 'lc-badge-vermilion'
+            : 'lc-badge-ochre';
+      return { mmSs, label, toneClass };
     });
 });
 
@@ -1019,6 +1326,7 @@ const handleFilterChange = async () => {
   currentPage.value = 1;
   expandedIndex.value = null;
   expandedDetail.value = null;
+  expandedTimelineAnalysis.value = null;
   await fetchLocalPage();
 };
 
@@ -1032,6 +1340,7 @@ const handlePrevPage = async () => {
     currentPage.value--;
     expandedIndex.value = null;
     expandedDetail.value = null;
+    expandedTimelineAnalysis.value = null;
     await fetchLocalPage();
   }
 };
@@ -1043,6 +1352,7 @@ const handleNextPage = async () => {
   currentPage.value++;
   expandedIndex.value = null;
   expandedDetail.value = null;
+  expandedTimelineAnalysis.value = null;
 
   const requiredMatches = currentPage.value * pageSize.value;
 
@@ -1083,20 +1393,48 @@ const fetchLocalPage = async () => {
   }
 };
 
+const loadTimelineAnalysis = async (platformId: string, gameId: number) => {
+  try {
+    const result = await dataProvider.getMatchTimelineAnalysis(
+      platformId,
+      gameId,
+      userStore.currentViewPlayer?.puuid
+    );
+    if (
+      expandedDetail.value?.match_info.platform_id === platformId &&
+      expandedDetail.value?.match_info.game_id === gameId
+    ) {
+      expandedTimelineAnalysis.value = result;
+    }
+  } catch {
+    if (
+      expandedDetail.value?.match_info.platform_id === platformId &&
+      expandedDetail.value?.match_info.game_id === gameId
+    ) {
+      expandedTimelineAnalysis.value = null;
+    }
+  }
+};
+
 const toggleExpand = async (index: number, match: any) => {
   if (expandedIndex.value === index) {
     expandedIndex.value = null;
     expandedDetail.value = null;
+    expandedTimelineAnalysis.value = null;
     return;
   }
   expandedIndex.value = index;
   detailTab.value = 'scoreboard';
   expandedDetail.value = null;
+  expandedTimelineAnalysis.value = null;
   isDetailLoading.value = true;
   try {
     const detail = await dataProvider.getMatchDetail(match.platform_id, match.game_id);
     if (expandedIndex.value === index) {
       expandedDetail.value = detail;
+      if (detail?.timeline) {
+        void loadTimelineAnalysis(match.platform_id, match.game_id);
+      }
     }
   } finally {
     if (expandedIndex.value === index) {
@@ -1105,14 +1443,25 @@ const toggleExpand = async (index: number, match: any) => {
   }
 };
 
-const handleFetchTimeline = async (match: any) => {
+const handleFetchTimeline = async (match: any, force = false) => {
   if (isTimelineLoading.value || userStore.isHubMode) return;
   isTimelineLoading.value = true;
+  const isSameExpandedMatch = () =>
+    expandedDetail.value?.match_info.platform_id === match.platform_id &&
+    expandedDetail.value?.match_info.game_id === match.game_id;
   try {
-    const ok = await syncService.syncMatchTimeline(match.platform_id, match.game_id);
-    if (ok) {
-      expandedDetail.value = await dataProvider.getMatchDetail(match.platform_id, match.game_id);
+    const ok = await syncService.syncMatchTimeline(match.platform_id, match.game_id, { force });
+    if (ok && isSameExpandedMatch()) {
+      const updated = await dataProvider.getMatchDetail(match.platform_id, match.game_id);
+      if (isSameExpandedMatch()) {
+        expandedDetail.value = updated;
+        if (updated?.timeline) {
+          await loadTimelineAnalysis(match.platform_id, match.game_id);
+        }
+      }
     }
+  } catch (err) {
+    console.warn('[Orianna] 拉取对局时间线失败:', err);
   } finally {
     isTimelineLoading.value = false;
   }
