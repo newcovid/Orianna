@@ -1118,8 +1118,14 @@ class OriannaPlugin(Star):
             return
         _, png_list = entry
         for png in png_list:
-            if png:
-                result.chain.append(AstrImage.fromBytes(png))
+            if not png:
+                continue
+            # Send each Ligne Claire PNG card as a standalone image-only message so QQ Official
+            # never downgrades the accompanying Markdown text reply from msg_type=2 to msg_type=7.
+            try:
+                await event.send(MessageChain(chain=[AstrImage.fromBytes(png)]).use_markdown(False))
+            except Exception as exc:
+                logger.warning("独立发送 Orianna 图卡失败，跳过附带: %s", exc)
 
     @_after_message_sent()
     async def after_message_sent(self, event: AstrMessageEvent) -> None:
@@ -1208,7 +1214,7 @@ class OriannaPlugin(Star):
         return json.dumps(
             {
                 "cardAttached": attached,
-                "hint": "战绩清线风中文图卡已附带。请默认使用简体中文（英雄名与模式名一律使用中文）做 2-3 句风趣锐评，并附上链接供查看完整十人交互面板。",
+                "hint": "战绩清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排或内联图片，否则 QQ 无法渲染 Markdown），使用简体中文做 2-3 句风趣锐评并附上链接。",
                 "player": data.get("player", {}).get("gameName"),
                 "tagLine": data.get("player", {}).get("tagLine"),
                 "summary": summary,
@@ -1291,13 +1297,13 @@ class OriannaPlugin(Star):
         localized["cardAttached"] = attached
         if localized.get("hasTimeline"):
             localized["hint"] = (
-                "十人复盘清线风中文图卡已附带，已包含紧凑时间线总览（含一血、经济拐点与资源团索引）。"
+                "十人复盘清线风中文图卡将作为独立图片消息发送，已包含紧凑时间线总览（含一血、经济拐点与资源团索引）。请仅输出纯文本/Markdown（严禁图文混排或内联图片）。"
                 "如需进一步追问对线期(5/10/14分)、某场资源团细节、个人出装/视野/阵亡诊断，"
                 "请按需调用 lol_timeline_laning / lol_timeline_objectives / lol_timeline_turning_points / lol_timeline_player_pacing。"
             )
         else:
             localized["hint"] = (
-                "十人复盘清线风中文图卡已附带（该局暂未采集时间线）。请默认使用简体中文（英雄名与模式名一律使用中文），"
+                "十人复盘清线风中文图卡将作为独立图片消息发送（该局暂未采集时间线）。请仅输出纯文本/Markdown（严禁图文混排或内联图片），默认使用简体中文（英雄名与模式名一律使用中文），"
                 "基于真实 KDA、伤害、经济、视野给出锐评复盘，未授权路人勿猜测真实身份。"
             )
         return json.dumps(localized, ensure_ascii=False)
@@ -1658,7 +1664,7 @@ class OriannaPlugin(Star):
         card_html = render_synergy_html(data, theme=gcfg["card_theme"])
         attached = await self._queue_card_for_event(event, card_html, width=780)
         data["cardAttached"] = attached
-        data["hint"] = "开黑羁绊清线风中文图卡已附带，请使用简体中文做简短点评。"
+        data["hint"] = "开黑羁绊清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排），使用简体中文做简短点评。"
         return json.dumps(data, ensure_ascii=False)
 
     @filter.llm_tool(name="lol_compare_players")
@@ -1715,7 +1721,7 @@ class OriannaPlugin(Star):
             attached = await self._queue_card_for_event(event, card_html, width=820)
 
         data["cardAttached"] = attached
-        data["hint"] = "多维战力对比清线风中文图卡已附带，请用简体中文做简明对比点评并附上交互链接。"
+        data["hint"] = "多维战力对比清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排），用简体中文做简明对比点评并附上交互链接。"
         return json.dumps(data, ensure_ascii=False)
 
     async def _resolve_multi_targets(
@@ -1996,7 +2002,7 @@ class OriannaPlugin(Star):
             "previewDatasets": compact_datasets,
             "shareUrl": data.get("shareUrl"),
             "hint": (
-                "自定义清线风图卡已渲染并附带在本次回复中！"
+                "自定义清线风图卡已渲染并将作为独立图片消息发送！请仅输出纯文本/Markdown（严禁图文混排或内联图片）。"
                 "请用简体中文做 2-3 句简明锐评，并附上 shareUrl（用户点开可查看网页交互版 ECharts 图表或一键复制插件 JSON 导入桌面端 Orianna）。"
                 if attached
                 else (
