@@ -1,5 +1,6 @@
 mod db_commands;
 mod desktop_prefs;
+mod elevation;
 mod hub_sync;
 mod lcu;
 mod single_instance;
@@ -70,6 +71,27 @@ fn resolve_db_path(app: &tauri::App) -> Result<PathBuf, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let launched_via_autostart = std::env::args()
+        .any(|arg| arg == "--autostart" || arg == "--silent");
+
+    // Fast-path before UAC self-elevation: if an elevated Orianna instance is already running,
+    // wake its main window (for manual launches) and exit immediately with zero UAC prompt.
+    if SingleInstanceGuard::try_wake_existing(!launched_via_autostart) {
+        return;
+    }
+
+    // Self-elevate on Windows release launches so `HKCU\...\Run` can start Orianna at Medium
+    // Integrity on logon and Orianna then transparently elevates itself to read elevated
+    // LeagueClientUx command-line auth parameters.
+    if let elevation::ElevationOutcome::RelaunchedElevated = elevation::ensure_elevated_if_needed() {
+        return;
+    }
+
+    // Automatically remove any stale Compatibility `RUNASADMIN` flag that blocks `HKCU\...\Run`.
+    if elevation::is_process_elevated() {
+        elevation::strip_runasadmin_compat_layer();
+    }
+
     // Enforce single-instance desktop process on Windows before opening WebView2 or SQLite.
     // If another instance is already running, it is signaled to show/focus its main window
     // (even if hidden in the tray) and this duplicate instance exits cleanly.

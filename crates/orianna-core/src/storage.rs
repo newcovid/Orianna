@@ -28,6 +28,14 @@ fn now_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchContextScope {
+    /// Recent N distinct matches where ANY of `target_puuids` participated.
+    GroupRecent,
+    /// Union of each target player's recent N matches (deduplicated, newest first).
+    PerPlayerRecent,
+}
+
 pub struct OriannaDb {
     conn: Mutex<Connection>,
 }
@@ -475,6 +483,7 @@ impl OriannaDb {
                 .into_iter()
                 .map(|p| match p {
                     SqlParam::Int(i) => SqlValue::Integer(i),
+                    SqlParam::Float(f) => SqlValue::Real(f),
                     SqlParam::Text(s) => SqlValue::Text(s),
                 })
                 .collect();
@@ -512,6 +521,145 @@ impl OriannaDb {
         }
 
         Ok(datasets)
+    }
+
+    /// Fetch recent full-roster matches (without timelines) for a group or set of players,
+    /// supporting both "group's recent N distinct matches" and "union of each player's recent N matches".
+    pub fn get_matches_context(
+        &self,
+        target_puuids: &[String],
+        scope: MatchContextScope,
+        queue_ids: &[i64],
+        limit: u32,
+    ) -> CoreResult<Vec<MatchFullDetail>> {
+        if target_puuids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let eff_limit = limit.clamp(1, 300) as i64;
+        let valid_queues: Vec<i64> = queue_ids.iter().copied().filter(|&q| q > 0).collect();
+
+        let matches: Vec<MatchRecord> = match scope {
+            MatchContextScope::GroupRecent => {
+                let mut vals: Vec<SqlValue> = Vec::new();
+                let mut puuid_ph = Vec::with_capacity(target_puuids.len());
+                for p in target_puuids {
+                    vals.push(SqlValue::Text(p.clone()));
+                    puuid_ph.push(format!("?{}", vals.len()));
+                }
+                let mut where_parts = vec![format!(
+                    "EXISTS (SELECT 1 FROM match_participants mp \
+                     WHERE mp.platform_id = m.platform_id AND mp.game_id = m.game_id \
+                     AND mp.puuid IN ({}))",
+                    puuid_ph.join(", ")
+                )];
+                if !valid_queues.is_empty() {
+                    let mut q_ph = Vec::with_capacity(valid_queues.len());
+                    for q in &valid_queues {
+                        vals.push(SqlValue::Integer(*q));
+                        q_ph.push(format!("?{}", vals.len()));
+                    }
+                    where_parts.push(format!("m.queue_id IN ({})", q_ph.join(", ")));
+                }
+                vals.push(SqlValue::Integer(eff_limit));
+                let limit_ph = format!("?{}", vals.len());
+
+                let sql = format!(
+                    "SELECT m.platform_id, m.game_id, m.game_creation, m.game_duration, m.game_mode,
+                            m.game_type, m.game_version, m.queue_id, m.map_id, m.season_id,
+                            m.end_of_game_result, m.ingest_source, m.teams_json
+                     FROM matches m
+                     WHERE {}
+                     ORDER BY m.game_creation DESC
+                     LIMIT {}",
+                    where_parts.join(" AND "),
+                    limit_ph
+                );
+                let refs: Vec<&dyn ToSql> = vals.iter().map(|v| v as &dyn ToSql).collect();
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt
+                    .query_map(refs.as_slice(), row_to_match_record)?
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows
+            }
+            MatchContextScope::PerPlayerRecent => {
+                let mut key_set: HashSet<(String, i64)> = HashSet::new();
+                let mut queue_clause = String::new();
+                let mut q_vals: Vec<SqlValue> = Vec::new();
+                if !valid_queues.is_empty() {
+                    let mut q_ph = Vec::with_capacity(valid_queues.len());
+                    for (idx, q) in valid_queues.iter().enumerate() {
+                        q_vals.push(SqlValue::Integer(*q));
+                        q_ph.push(format!("?{}", idx + 2));
+                    }
+                    queue_clause = format!(" AND queue_id IN ({})", q_ph.join(", "));
+                }
+                let lim_idx = q_vals.len() + 2;
+                let key_sql = format!(
+                    "SELECT platform_id, game_id FROM match_participants \
+                     WHERE puuid = ?1{} ORDER BY game_creation DESC LIMIT ?{}",
+                    queue_clause, lim_idx
+                );
+                let mut key_stmt = conn.prepare(&key_sql)?;
+                for puuid in target_puuids {
+                    let mut vals = Vec::with_capacity(q_vals.len() + 2);
+                    vals.push(SqlValue::Text(puuid.clone()));
+                    vals.extend(q_vals.iter().cloned());
+                    vals.push(SqlValue::Integer(eff_limit));
+                    let refs: Vec<&dyn ToSql> = vals.iter().map(|v| v as &dyn ToSql).collect();
+                    let rows = key_stmt.query_map(refs.as_slice(), |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    })?;
+                    for k in rows {
+                        key_set.insert(k?);
+                    }
+                }
+
+                let mut match_stmt = conn.prepare_cached(
+                    "SELECT platform_id, game_id, game_creation, game_duration, game_mode,
+                            game_type, game_version, queue_id, map_id, season_id,
+                            end_of_game_result, ingest_source, teams_json
+                     FROM matches WHERE platform_id = ?1 AND game_id = ?2",
+                )?;
+                let mut collected = Vec::with_capacity(key_set.len());
+                for (pid, gid) in key_set {
+                    if let Some(m) = match_stmt
+                        .query_row(params![pid, gid], row_to_match_record)
+                        .optional()?
+                    {
+                        collected.push(m);
+                    }
+                }
+                collected.sort_by(|a, b| {
+                    b.game_creation
+                        .cmp(&a.game_creation)
+                        .then_with(|| b.game_id.cmp(&a.game_id))
+                });
+                collected.truncate(600);
+                collected
+            }
+        };
+
+        let select_cols = all_participant_column_list();
+        let mut part_stmt = conn.prepare(&format!(
+            "SELECT {} FROM match_participants WHERE platform_id = ?1 AND game_id = ?2 \
+             ORDER BY team_id ASC, participant_id ASC",
+            select_cols
+        ))?;
+
+        let mut out = Vec::with_capacity(matches.len());
+        for m in matches {
+            let participants = part_stmt
+                .query_map(params![&m.platform_id, m.game_id], row_to_participant)?
+                .collect::<Result<Vec<_>, _>>()?;
+            out.push(MatchFullDetail {
+                match_info: m,
+                participants,
+                timeline: None,
+            });
+        }
+
+        Ok(out)
     }
 
     /// Analyze teammate synergy from full 10-player match records.

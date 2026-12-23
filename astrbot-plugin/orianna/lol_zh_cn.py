@@ -51,6 +51,30 @@ _ROLES_ZH: dict[str, str] = {
 _ANON_RE = re.compile(r"^(路人|匿名玩家|玩家|召唤师)\s*[\(（]\s*([A-Za-z0-9_ '.\-&]+)\s*[\)）]$")
 _ASCII_ONLY_RE = re.compile(r"^[A-Za-z0-9_ '.-]+$")
 
+# Canonical functional item ID sets (aligned with orianna-core/src/metrics.rs,
+# covering Summoner's Rift, ARAM, Mayhem 2400, and Arena 1700/1750 mode variants).
+ANTI_HEAL_COMPLETED_IDS: frozenset[int] = frozenset({
+    3033, 223033,                 # 凡性的提醒
+    3165, 223165, 773165,         # 莫雷洛秘典
+    3075, 223075, 323075, 773075, # 荆棘之甲
+    6609, 226609,                 # 炼金朋克链锯剑
+    3011, 223011,                 # 炼金科技纯化器（历史版本）
+})
+ANTI_HEAL_COMPONENT_IDS: frozenset[int] = frozenset({
+    3123, 773123,                 # 死刑宣告
+    3916,                         # 湮灭宝珠
+    3076,                         # 棘刺背心
+})
+ANTI_HEAL_ITEM_IDS: frozenset[int] = ANTI_HEAL_COMPLETED_IDS | ANTI_HEAL_COMPONENT_IDS
+ANTI_SHIELD_ITEM_IDS: frozenset[int] = frozenset({
+    6695, 226695,                 # 巨蛇之牙
+})
+
+_ITEM_TAG_SYNONYMS: dict[str, set[str]] = {
+    "anti_heal": {"重伤", "减疗", "克制回血", "克制治疗", "回血", "治疗", "anti_heal", "antiheal", "grievous"},
+    "anti_shield": {"破盾", "克制护盾", "削盾", "护盾", "anti_shield", "antishield", "serpent"},
+}
+
 # Common English alias variations returned by Riot/SGP APIs
 _ALIAS_SYNONYMS: dict[str, str] = {
     "wukong": "monkeyking",
@@ -276,6 +300,81 @@ def item_zh(item_id: Any) -> str:
     if iid <= 0:
         return "空装备栏"
     return items.get(str(iid)) or f"装备#{iid}"
+
+
+def item_tags(item_id: Any) -> list[str]:
+    """Return functional tags for notable counter items (e.g. anti_heal, anti_shield)."""
+    try:
+        iid = int(float(item_id))
+    except (TypeError, ValueError):
+        return []
+    tags: list[str] = []
+    if iid in ANTI_HEAL_COMPLETED_IDS:
+        tags.extend(["anti_heal", "anti_heal_completed"])
+    elif iid in ANTI_HEAL_COMPONENT_IDS:
+        tags.extend(["anti_heal", "anti_heal_component"])
+    if iid in ANTI_SHIELD_ITEM_IDS:
+        tags.append("anti_shield")
+    return tags
+
+
+def search_items_zh(keyword: str, limit: int = 30) -> list[dict[str, Any]]:
+    """Search item IDs by Chinese name or functional tag (e.g. '重伤', '破盾', '巨蛇', '凡性')."""
+    raw = str(keyword or "").strip()
+    if not raw:
+        return []
+    tokens = [t.strip().lower() for t in re.split(r"[\s,，、/]+", raw) if t.strip()]
+    if not tokens:
+        return []
+
+    cat = _load_catalog()
+    items: dict[str, str] = cat.get("items") or {}
+
+    want_ah = any(t in _ITEM_TAG_SYNONYMS["anti_heal"] for t in tokens)
+    want_as = any(t in _ITEM_TAG_SYNONYMS["anti_shield"] for t in tokens)
+
+    results: list[dict[str, Any]] = []
+    seen: set[int] = set()
+
+    def _add(iid: int) -> None:
+        if iid <= 0 or iid in seen:
+            return
+        seen.add(iid)
+        results.append(
+            {
+                "id": iid,
+                "name": items.get(str(iid)) or f"装备#{iid}",
+                "tags": item_tags(iid),
+            }
+        )
+
+    if want_ah:
+        for iid in sorted(ANTI_HEAL_COMPLETED_IDS):
+            _add(iid)
+        for iid in sorted(ANTI_HEAL_COMPONENT_IDS):
+            _add(iid)
+    if want_as:
+        for iid in sorted(ANTI_SHIELD_ITEM_IDS):
+            _add(iid)
+
+    # Also search item Chinese names for specific item queries
+    name_tokens = [
+        t
+        for t in tokens
+        if t not in {"重伤", "减疗", "破盾", "克制", "装备", "item", "items", "anti_heal", "anti_shield", "治疗", "护盾", "回血", "回复", "对手", "对面"}
+    ]
+    if name_tokens:
+        for sid, sname in sorted(items.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0):
+            low_name = str(sname or "").lower()
+            if any(t in low_name or t == sid for t in name_tokens):
+                try:
+                    _add(int(sid))
+                except ValueError:
+                    continue
+                if len(results) >= limit:
+                    break
+
+    return results[:limit]
 
 
 def augment_info(augment_id: Any) -> tuple[str, int]:
@@ -599,6 +698,9 @@ def enrich_dataset_row(row: dict[str, Any]) -> dict[str, Any]:
 
     if "item_id" in row and row["item_id"] is not None:
         out["item_zh"] = item_zh(row["item_id"])
+        itags = item_tags(row["item_id"])
+        if itags:
+            out["item_tags"] = itags
 
     if "augment_id" in row and row["augment_id"] is not None:
         aname, atier = augment_info(row["augment_id"])
@@ -612,14 +714,23 @@ def enrich_dataset_row(row: dict[str, Any]) -> dict[str, Any]:
     if "spell2_id" in row and row["spell2_id"] is not None:
         out["spell2_zh"] = spell_zh(row["spell2_id"])
 
+    main_slot_ids: list[int] = []
     for idx in range(7):
         ik = f"item{idx}"
         if ik in row and row[ik] is not None:
             try:
-                if int(float(row[ik])) > 0:
-                    out[f"{ik}_zh"] = item_zh(row[ik])
+                iid = int(float(row[ik]))
+                if iid > 0:
+                    out[f"{ik}_zh"] = item_zh(iid)
+                    if idx < 6:
+                        main_slot_ids.append(iid)
             except (TypeError, ValueError):
                 pass
+    if main_slot_ids:
+        if "has_anti_heal" not in out:
+            out["has_anti_heal"] = 1 if any(i in ANTI_HEAL_ITEM_IDS for i in main_slot_ids) else 0
+        if "has_anti_shield" not in out:
+            out["has_anti_shield"] = 1 if any(i in ANTI_SHIELD_ITEM_IDS for i in main_slot_ids) else 0
 
     for pk in (
         "perk_primary_style",

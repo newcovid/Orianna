@@ -1,14 +1,19 @@
 //! Windows single-instance guard backed by a named Win32 Mutex + Auto-Reset Event.
 //!
 //! When a second `orianna.exe` launches:
-//! 1. `CreateMutexW("Local\\OriannaDesktopSingleInstance")` reports `ERROR_ALREADY_EXISTS`.
-//! 2. The second instance grants foreground permission (`AllowSetForegroundWindow(ASFW_ANY)`)
-//!    and signals the primary instance's named Win32 event (`Local\\OriannaDesktopSingleInstanceWake`)
-//!    so the running instance calls `show_and_focus_main` (works even when hidden in the tray,
-//!    with zero risk of focusing unrelated windows titled "Orianna").
-//! 3. As a fallback if the wakeup event is unavailable, it locates the window via `FindWindowW`
+//! 1. Before attempting UAC self-elevation, `try_wake_existing` probes the named wake event
+//!    (`Local\OriannaDesktopSingleInstanceWake`, created with a Medium-accessible DACL/SACL).
+//!    If an already-running elevated instance exists, a Medium-integrity duplicate wakes it
+//!    immediately without triggering elevation.
+//! 2. `CreateMutexW("Local\OriannaDesktopSingleInstance")` reports `ERROR_ALREADY_EXISTS`
+//!    (or `ERROR_ACCESS_DENIED` if owned by a higher-integrity process).
+//! 3. The duplicate instance grants foreground permission (`AllowSetForegroundWindow(ASFW_ANY)`)
+//!    and signals the primary instance's wake event so the running instance calls
+//!    `show_and_focus_main` (works even when hidden in the tray, with zero risk of focusing
+//!    unrelated windows titled "Orianna").
+//! 4. As a fallback if the wake event is unavailable, it locates the window via `FindWindowW`
 //!    and restores/focuses it with `ShowWindow(SW_RESTORE)` + `SetForegroundWindow`.
-//! 4. The second instance exits cleanly without spawning WebView2 or touching SQLite.
+//! 5. The second instance exits cleanly without spawning WebView2 or touching SQLite.
 
 use tauri::AppHandle;
 
@@ -16,14 +21,20 @@ use tauri::AppHandle;
 mod imp {
     use super::*;
     use std::ffi::OsStr;
+    use std::mem::size_of;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, WAIT_OBJECT_0,
+        CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, HANDLE,
+        HWND, WAIT_OBJECT_0,
     };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows_sys::Win32::System::Threading::{
         CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
         INFINITE,
@@ -37,8 +48,58 @@ mod imp {
     const WAKE_EVENT_NAME: &str = r"Local\OriannaDesktopSingleInstanceWake";
     const MAIN_WINDOW_TITLE: &str = "Orianna";
 
+    /// Allow SYSTEM, Administrators, and the Interactive User (same `Local\` logon session)
+    /// to signal the wake event even when the primary Orianna process runs at High Integrity
+    /// and a duplicate launcher starts at Medium Integrity.
+    const WAKE_EVENT_SDDL: &str = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x001F0003;;;IU)S:(ML;;NW;;;ME)";
+
     fn to_wide_null(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
+    }
+
+    struct OwnedSecurityAttributes {
+        sd: PSECURITY_DESCRIPTOR,
+        attrs: SECURITY_ATTRIBUTES,
+    }
+
+    impl OwnedSecurityAttributes {
+        fn from_sddl(sddl: &str) -> Option<Self> {
+            let wide_sddl = to_wide_null(sddl);
+            let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+            let ok = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    wide_sddl.as_ptr(),
+                    SDDL_REVISION_1,
+                    &mut sd,
+                    ptr::null_mut(),
+                )
+            };
+            if ok == 0 || sd.is_null() {
+                return None;
+            }
+            Some(Self {
+                sd,
+                attrs: SECURITY_ATTRIBUTES {
+                    nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: sd,
+                    bInheritHandle: 0,
+                },
+            })
+        }
+
+        fn as_ptr(&self) -> *const SECURITY_ATTRIBUTES {
+            &self.attrs
+        }
+    }
+
+    impl Drop for OwnedSecurityAttributes {
+        fn drop(&mut self) {
+            if !self.sd.is_null() {
+                unsafe {
+                    LocalFree(self.sd);
+                }
+            }
+        }
     }
 
     pub struct SingleInstanceGuard {
@@ -49,6 +110,30 @@ mod imp {
     }
 
     impl SingleInstanceGuard {
+        /// Read-only probe before self-elevation: if an Orianna instance is already running
+        /// with a Medium-accessible wake event, optionally wake its main window and return `true`.
+        pub fn try_wake_existing(signal_wake: bool) -> bool {
+            Self::try_wake_named(WAKE_EVENT_NAME, signal_wake)
+        }
+
+        pub(crate) fn try_wake_named(wake_event_name: &str, signal_wake: bool) -> bool {
+            let wide_event = to_wide_null(wake_event_name);
+            let wake_handle =
+                unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, wide_event.as_ptr()) };
+            if wake_handle.is_null() {
+                return false;
+            }
+
+            unsafe {
+                if signal_wake {
+                    AllowSetForegroundWindow(ASFW_ANY);
+                    SetEvent(wake_handle);
+                }
+                CloseHandle(wake_handle);
+            }
+            true
+        }
+
         /// Attempt to acquire the desktop single-instance lock.
         /// Returns `Some(guard)` for the primary instance, or `None` after signaling the
         /// already-running instance to show & focus its main window.
@@ -64,7 +149,16 @@ mod imp {
             let wide_mutex = to_wide_null(mutex_name);
             let mutex_handle: HANDLE =
                 unsafe { CreateMutexW(ptr::null(), 0, wide_mutex.as_ptr()) };
+            let last_err = unsafe { GetLastError() };
+
             if mutex_handle.is_null() {
+                if last_err == ERROR_ACCESS_DENIED {
+                    // An elevated primary instance already owns the mutex.
+                    if notify_on_duplicate {
+                        notify_existing_instance(wake_event_name);
+                    }
+                    return None;
+                }
                 // Fail open if Win32 mutex creation unexpectedly fails so the user is not locked out.
                 return Some(Self {
                     mutex_handle: 0,
@@ -74,7 +168,6 @@ mod imp {
                 });
             }
 
-            let last_err = unsafe { GetLastError() };
             if last_err == ERROR_ALREADY_EXISTS {
                 unsafe {
                     CloseHandle(mutex_handle);
@@ -88,8 +181,20 @@ mod imp {
             // Create an auto-reset event immediately so even a duplicate launch during early boot
             // latches a wakeup signal until `start_wakeup_listener` consumes it.
             let wide_event = to_wide_null(wake_event_name);
-            let wake_event: HANDLE =
-                unsafe { CreateEventW(ptr::null(), 0, 0, wide_event.as_ptr()) };
+            let wake_sa = OwnedSecurityAttributes::from_sddl(WAKE_EVENT_SDDL);
+            let wake_event: HANDLE = unsafe {
+                let ev = CreateEventW(
+                    wake_sa.as_ref().map_or(ptr::null(), |sa| sa.as_ptr()),
+                    0,
+                    0,
+                    wide_event.as_ptr(),
+                );
+                if ev.is_null() && wake_sa.is_some() {
+                    CreateEventW(ptr::null(), 0, 0, wide_event.as_ptr())
+                } else {
+                    ev
+                }
+            };
 
             Some(Self {
                 mutex_handle: mutex_handle as usize,
@@ -211,8 +316,21 @@ mod imp {
             let mutex_name = format!(r"Local\OriannaUnitTestMutex_{}", suffix);
             let event_name = format!(r"Local\OriannaUnitTestWake_{}", suffix);
 
+            assert!(
+                !SingleInstanceGuard::try_wake_named(&event_name, false),
+                "wake probe should report false when no primary instance holds the event"
+            );
+
             let first = SingleInstanceGuard::acquire_named(&mutex_name, &event_name, false);
             assert!(first.is_some(), "first acquisition should succeed");
+            assert!(
+                first.as_ref().unwrap().wake_event != 0,
+                "wake event with Medium-accessible SDDL should be created"
+            );
+            assert!(
+                SingleInstanceGuard::try_wake_named(&event_name, false),
+                "wake probe should detect active wake event"
+            );
 
             let second = SingleInstanceGuard::acquire_named(&mutex_name, &event_name, false);
             assert!(
@@ -221,6 +339,11 @@ mod imp {
             );
 
             drop(first);
+
+            assert!(
+                !SingleInstanceGuard::try_wake_named(&event_name, false),
+                "wake probe should report false after primary guard is dropped"
+            );
 
             let third = SingleInstanceGuard::acquire_named(&mutex_name, &event_name, false);
             assert!(
@@ -238,6 +361,10 @@ mod imp {
     pub struct SingleInstanceGuard;
 
     impl SingleInstanceGuard {
+        pub fn try_wake_existing(_signal_wake: bool) -> bool {
+            false
+        }
+
         pub fn acquire() -> Option<Self> {
             Some(Self)
         }

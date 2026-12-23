@@ -88,23 +88,129 @@ pub const META_COLUMNS: &[&str] = &[
     "player_augment_6",
 ];
 
-/// Columns available inside `match_items` unpivoted CTE.
+/// Completed Grievous Wounds (重伤成装) item IDs across SR / ARAM / Mayhem / Arena.
+pub const ANTI_HEAL_COMPLETED_ITEM_IDS: &[i64] = &[
+    3033, 223033,                 // 凡性的提醒 (Mortal Reminder)
+    3165, 223165, 773165,         // 莫雷洛秘典 (Morellonomicon)
+    3075, 223075, 323075, 773075, // 荆棘之甲 (Thornmail)
+    6609, 226609,                 // 炼金朋克链锯剑 (Chempunk Chainsword)
+    3011, 223011,                 // 炼金科技纯化器 (Chemtech Putrifier, legacy)
+];
+
+/// Component Grievous Wounds (重伤散件) item IDs.
+pub const ANTI_HEAL_COMPONENT_ITEM_IDS: &[i64] = &[
+    3123, 773123, // 死刑宣告 (Executioner's Calling)
+    3916,         // 湮灭宝珠 (Oblivion Orb)
+    3076,         // 棘刺背心 (Bramble Vest)
+];
+
+/// All Grievous Wounds (重伤装备，含成装与散件) item IDs.
+pub const ANTI_HEAL_ITEM_IDS: &[i64] = &[
+    3033, 223033,
+    3165, 223165, 773165,
+    3075, 223075, 323075, 773075,
+    6609, 226609,
+    3011, 223011,
+    3123, 773123,
+    3916,
+    3076,
+];
+
+/// Anti-Shield (破盾装备) item IDs across SR / ARAM / Mayhem / Arena.
+pub const ANTI_SHIELD_ITEM_IDS: &[i64] = &[
+    6695, 226695, // 巨蛇之牙 (Serpent's Fang)
+];
+
+pub fn is_anti_heal_item(item_id: i64) -> bool {
+    ANTI_HEAL_ITEM_IDS.contains(&item_id)
+}
+
+pub fn is_anti_heal_completed_item(item_id: i64) -> bool {
+    ANTI_HEAL_COMPLETED_ITEM_IDS.contains(&item_id)
+}
+
+pub fn is_anti_shield_item(item_id: i64) -> bool {
+    ANTI_SHIELD_ITEM_IDS.contains(&item_id)
+}
+
+/// Compiler-synthesized self item-effect columns available on `match_games`.
+pub const SELF_ITEM_DERIVED_COLUMNS: &[&str] = &[
+    "has_anti_heal",
+    "has_anti_heal_completed",
+    "has_anti_shield",
+    "has_anti_heal_or_shield",
+    "anti_heal_item_count",
+    "anti_shield_item_count",
+];
+
+/// Compiler-synthesized per-item effect columns available on `match_items`.
+pub const ITEM_ROW_DERIVED_COLUMNS: &[&str] = &[
+    "item_is_anti_heal",
+    "item_is_anti_heal_completed",
+    "item_is_anti_shield",
+    "item_is_anti_heal_or_shield",
+];
+
+/// Compiler-synthesized same-match opponent & ally team context columns
+/// (lazily computed via safe SQLite CTE joining `match_participants` on `(platform_id, game_id)`).
+pub const TEAM_CONTEXT_COLUMNS: &[&str] = &[
+    "match_participant_count",
+    "enemy_count",
+    "enemy_total_heal",
+    "enemy_heals_on_teammates",
+    "enemy_shielding_on_teammates",
+    "enemy_effective_heal_and_shielding",
+    "enemy_damage_self_mitigated",
+    "enemy_max_heal",
+    "enemy_max_effective_heal_and_shielding",
+    "enemy_max_shielding_on_teammates",
+    "enemy_heal_per_minute",
+    "enemy_effective_heal_and_shielding_per_minute",
+    "enemy_total_damage",
+    "enemy_total_damage_taken",
+    "enemy_kills",
+    "enemy_deaths",
+    "enemy_gold_earned",
+    "enemy_time_ccing_others",
+    "ally_total_heal",
+    "ally_heals_on_teammates",
+    "ally_shielding_on_teammates",
+    "ally_effective_heal_and_shielding",
+    "ally_kills",
+    "ally_total_damage",
+];
+
+/// Base columns available inside `match_items` unpivoted CTE.
 pub const MATCH_ITEMS_COLUMNS: &[&str] = &[
+    "platform_id",
+    "game_id",
     "puuid",
+    "team_id",
     "item_id",
+    "slot",
     "win",
     "game_creation",
+    "game_duration",
     "champion_id",
     "queue_id",
     "position",
+    "item_is_anti_heal",
+    "item_is_anti_heal_completed",
+    "item_is_anti_shield",
+    "item_is_anti_heal_or_shield",
 ];
 
-/// Columns available inside `match_augments` unpivoted CTE.
+/// Base columns available inside `match_augments` unpivoted CTE.
 pub const MATCH_AUGMENTS_COLUMNS: &[&str] = &[
+    "platform_id",
+    "game_id",
     "puuid",
+    "team_id",
     "augment_id",
+    "slot",
     "win",
     "game_creation",
+    "game_duration",
     "champion_id",
     "queue_id",
     "position",
@@ -333,23 +439,57 @@ pub const STAT_COLUMNS: &[StatColumnDef] = &[
 ];
 
 pub static MATCH_GAMES_WHITELIST: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    let mut set = HashSet::with_capacity(META_COLUMNS.len() + STAT_COLUMNS.len());
+    let mut set = HashSet::with_capacity(
+        META_COLUMNS.len()
+            + STAT_COLUMNS.len()
+            + SELF_ITEM_DERIVED_COLUMNS.len()
+            + TEAM_CONTEXT_COLUMNS.len(),
+    );
     for col in META_COLUMNS {
         set.insert(*col);
     }
     for def in STAT_COLUMNS {
         set.insert(def.name);
     }
+    for col in SELF_ITEM_DERIVED_COLUMNS {
+        set.insert(*col);
+    }
+    for col in TEAM_CONTEXT_COLUMNS {
+        set.insert(*col);
+    }
     set
 });
 
 pub static MATCH_ITEMS_WHITELIST: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    MATCH_ITEMS_COLUMNS.iter().copied().collect()
+    let mut set = HashSet::with_capacity(MATCH_ITEMS_COLUMNS.len() + TEAM_CONTEXT_COLUMNS.len());
+    for col in MATCH_ITEMS_COLUMNS {
+        set.insert(*col);
+    }
+    for col in TEAM_CONTEXT_COLUMNS {
+        set.insert(*col);
+    }
+    set
 });
 
 pub static MATCH_AUGMENTS_WHITELIST: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    MATCH_AUGMENTS_COLUMNS.iter().copied().collect()
+    let mut set =
+        HashSet::with_capacity(MATCH_AUGMENTS_COLUMNS.len() + TEAM_CONTEXT_COLUMNS.len());
+    for col in MATCH_AUGMENTS_COLUMNS {
+        set.insert(*col);
+    }
+    for col in TEAM_CONTEXT_COLUMNS {
+        set.insert(*col);
+    }
+    set
 });
+
+pub fn is_team_context_column(column: &str) -> bool {
+    TEAM_CONTEXT_COLUMNS.contains(&column)
+}
+
+pub fn is_self_item_derived_column(column: &str) -> bool {
+    SELF_ITEM_DERIVED_COLUMNS.contains(&column)
+}
 
 pub fn is_valid_column_for_entity(entity: &str, column: &str) -> bool {
     match entity {
@@ -506,12 +646,12 @@ const METADATA_DESCRIPTORS: &[MetaColDesc] = &[
         field: "game_duration",
         col_type: "integer",
         label: "对局时长(秒)",
-        entities: &["match_games"],
+        entities: &["match_games", "match_items", "match_augments"],
     },
     MetaColDesc {
         field: "queue_id",
         col_type: "integer",
-        label: "匹配队列ID (420单双排/440灵活/450大乱斗/2400海克斯乱斗/1700斗魂)",
+        label: "匹配队列ID (420单双排/440灵活/450大乱斗/2400海克斯大乱斗/1700斗魂)",
         entities: &["match_games", "match_items", "match_augments"],
     },
     MetaColDesc {
@@ -536,18 +676,60 @@ const METADATA_DESCRIPTORS: &[MetaColDesc] = &[
         field: "team_id",
         col_type: "integer",
         label: "阵营ID (100蓝方/200红方)",
-        entities: &["match_games"],
+        entities: &["match_games", "match_items", "match_augments"],
     },
     MetaColDesc {
         field: "platform_id",
         col_type: "text",
         label: "大区标识",
-        entities: &["match_games"],
+        entities: &["match_games", "match_items", "match_augments"],
     },
     MetaColDesc {
         field: "game_id",
         col_type: "integer",
-        label: "对局ID (可用 aggregate: count 统计场次)",
+        label: "对局ID (支持 aggregate: count / distinct: true 统计场次)",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    MetaColDesc {
+        field: "item0",
+        col_type: "integer",
+        label: "装备栏0 ID (0为空；可搭配 has_anti_heal / has_anti_shield 使用)",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item1",
+        col_type: "integer",
+        label: "装备栏1 ID",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item2",
+        col_type: "integer",
+        label: "装备栏2 ID",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item3",
+        col_type: "integer",
+        label: "装备栏3 ID",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item4",
+        col_type: "integer",
+        label: "装备栏4 ID",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item5",
+        col_type: "integer",
+        label: "装备栏5 ID",
+        entities: &["match_games"],
+    },
+    MetaColDesc {
+        field: "item6",
+        col_type: "integer",
+        label: "饰品栏6 ID",
         entities: &["match_games"],
     },
     MetaColDesc {
@@ -557,6 +739,12 @@ const METADATA_DESCRIPTORS: &[MetaColDesc] = &[
         entities: &["match_items"],
     },
     MetaColDesc {
+        field: "slot",
+        col_type: "integer",
+        label: "格子编号 (match_items 为 0~5 主装备栏与 6 饰品栏；match_augments 为 1~6)",
+        entities: &["match_items", "match_augments"],
+    },
+    MetaColDesc {
         field: "augment_id",
         col_type: "integer",
         label: "强化符文ID (仅 match_augments 实体可用)",
@@ -564,9 +752,258 @@ const METADATA_DESCRIPTORS: &[MetaColDesc] = &[
     },
 ];
 
+struct DerivedColDesc {
+    field: &'static str,
+    col_type: &'static str,
+    label: &'static str,
+    category: &'static str,
+    entities: &'static [&'static str],
+}
+
+const DERIVED_DESCRIPTORS: &[DerivedColDesc] = &[
+    DerivedColDesc {
+        field: "has_anti_heal",
+        col_type: "boolean",
+        label: "本局是否出重伤装备（含成装与散件：凡性的提醒/莫雷洛秘典/荆棘之甲/链锯剑/死刑宣告/湮灭宝珠/棘刺背心及海克斯/斗魂变体，不含饰品栏）",
+        category: "item_counter",
+        entities: &["match_games"],
+    },
+    DerivedColDesc {
+        field: "has_anti_heal_completed",
+        col_type: "boolean",
+        label: "本局是否出重伤成装（凡性的提醒/莫雷洛秘典/荆棘之甲/炼金朋克链锯剑）",
+        category: "item_counter",
+        entities: &["match_games"],
+    },
+    DerivedColDesc {
+        field: "has_anti_shield",
+        col_type: "boolean",
+        label: "本局是否出破盾装备（巨蛇之牙及海克斯/斗魂变体）",
+        category: "item_counter",
+        entities: &["match_games"],
+    },
+    DerivedColDesc {
+        field: "has_anti_heal_or_shield",
+        col_type: "boolean",
+        label: "本局是否出重伤或破盾类装备（任意一件即为 1）",
+        category: "item_counter",
+        entities: &["match_games"],
+    },
+    DerivedColDesc {
+        field: "anti_heal_item_count",
+        col_type: "integer",
+        label: "本局重伤装备件数（主装备栏 item0~item5）",
+        category: "item_counter",
+        entities: &["match_games"],
+    },
+    DerivedColDesc {
+        field: "anti_shield_item_count",
+        col_type: "integer",
+        label: "本局破盾装备件数（主装备栏 item0~item5）",
+        category: "item_counter",
+        entities: &["match_games"],
+    },
+    DerivedColDesc {
+        field: "item_is_anti_heal",
+        col_type: "boolean",
+        label: "该装备是否为重伤装备（含散件，仅 match_items）",
+        category: "item_counter",
+        entities: &["match_items"],
+    },
+    DerivedColDesc {
+        field: "item_is_anti_heal_completed",
+        col_type: "boolean",
+        label: "该装备是否为重伤成装（仅 match_items）",
+        category: "item_counter",
+        entities: &["match_items"],
+    },
+    DerivedColDesc {
+        field: "item_is_anti_shield",
+        col_type: "boolean",
+        label: "该装备是否为破盾装备（巨蛇之牙，仅 match_items）",
+        category: "item_counter",
+        entities: &["match_items"],
+    },
+    DerivedColDesc {
+        field: "item_is_anti_heal_or_shield",
+        col_type: "boolean",
+        label: "该装备是否为重伤或破盾装备（仅 match_items）",
+        category: "item_counter",
+        entities: &["match_items"],
+    },
+    DerivedColDesc {
+        field: "match_participant_count",
+        col_type: "integer",
+        label: "同局已入库玩家总数（完整十人局为 10，可用于过滤仅单人记录的旧对局）",
+        category: "team_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_count",
+        col_type: "integer",
+        label: "同局敌方玩家人数（完整十人局为 5）",
+        category: "team_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_total_heal",
+        col_type: "integer",
+        label: "同局敌方全队总治疗量（SUM 敌方 total_heal，含自回血与回血技能）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_heals_on_teammates",
+        col_type: "integer",
+        label: "同局敌方全队对队友治疗量（SUM 敌方 total_heals_on_teammates）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_shielding_on_teammates",
+        col_type: "integer",
+        label: "同局敌方全队给队友套盾量（SUM 敌方 total_damage_shielded_on_teammates）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_effective_heal_and_shielding",
+        col_type: "integer",
+        label: "同局敌方全队有效治疗与护盾总量（SUM 敌方 effective_heal_and_shielding）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_damage_self_mitigated",
+        col_type: "integer",
+        label: "同局敌方全队自我缓和伤害总量（含自身护盾与双抗减伤）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_max_heal",
+        col_type: "integer",
+        label: "同局敌方单名英雄最高总治疗量（适合识别对面是否有大奶/回复怪物）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_max_effective_heal_and_shielding",
+        col_type: "integer",
+        label: "同局敌方单名英雄最高有效治疗与护盾量（适合识别对面软辅/强护盾核心）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_max_shielding_on_teammates",
+        col_type: "integer",
+        label: "同局敌方单名英雄最高给队友套盾量",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_heal_per_minute",
+        col_type: "real",
+        label: "同局敌方全队分均总治疗量（按对局时长归一化，消除时长偏差）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_effective_heal_and_shielding_per_minute",
+        col_type: "real",
+        label: "同局敌方全队分均有效治疗与护盾量（按时长归一化）",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_total_damage",
+        col_type: "integer",
+        label: "同局敌方全队对英雄总伤害",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_total_damage_taken",
+        col_type: "integer",
+        label: "同局敌方全队总承伤",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_kills",
+        col_type: "integer",
+        label: "同局敌方全队总击杀",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_deaths",
+        col_type: "integer",
+        label: "同局敌方全队总阵亡",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_gold_earned",
+        col_type: "integer",
+        label: "同局敌方全队总经济",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "enemy_time_ccing_others",
+        col_type: "integer",
+        label: "同局敌方全队总控制时长",
+        category: "enemy_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "ally_total_heal",
+        col_type: "integer",
+        label: "同局己方全队总治疗量（含自己）",
+        category: "ally_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "ally_heals_on_teammates",
+        col_type: "integer",
+        label: "同局己方全队对队友治疗量",
+        category: "ally_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "ally_shielding_on_teammates",
+        col_type: "integer",
+        label: "同局己方全队给队友套盾量",
+        category: "ally_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "ally_effective_heal_and_shielding",
+        col_type: "integer",
+        label: "同局己方全队有效治疗与护盾总量",
+        category: "ally_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "ally_kills",
+        col_type: "integer",
+        label: "同局己方全队总击杀",
+        category: "ally_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+    DerivedColDesc {
+        field: "ally_total_damage",
+        col_type: "integer",
+        label: "同局己方全队对英雄总伤害",
+        category: "ally_context",
+        entities: &["match_games", "match_items", "match_augments"],
+    },
+];
+
 fn expand_search_terms(raw: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
-    for part in raw.split(|c: char| c.is_whitespace() || c == ',' || c == '，' || c == '、') {
+    for part in raw.split(|c: char| c.is_whitespace() || c == ',' || c == '，' || c == '、' || c == '/') {
         let t = part.trim().to_ascii_lowercase();
         if t.is_empty() {
             continue;
@@ -580,8 +1017,13 @@ fn expand_search_terms(raw: &str) -> Vec<String> {
             }
             "伤害" | "输出" | "打伤害" => &["伤害", "伤转", "damage"],
             "承伤" | "坦度" | "抗伤" => &["承受", "缓和", "taken", "mitigated"],
-            "护盾" | "盾" => &["护盾", "shield"],
-            "治疗" | "回血" | "奶量" => &["治疗", "heal"],
+            "护盾" | "盾" | "破盾" | "巨蛇" => &["护盾", "破盾", "shield", "anti_shield"],
+            "治疗" | "回血" | "回复" | "奶量" | "奶" => &["治疗", "heal", "anti_heal"],
+            "重伤" | "减疗" | "克制" => &["重伤", "破盾", "anti_heal", "anti_shield", "item"],
+            "装备" | "出装" => &["item", "装备", "slot", "anti_heal", "anti_shield"],
+            "对手" | "对面" | "敌方" | "敌人" => &["enemy", "敌方"],
+            "队友" | "己方" | "我方" => &["ally", "teammate", "队友", "己方"],
+            "海克斯" | "大乱斗" | "符文" => &["queue_id", "augment", "强化符文"],
             "控制" | "控" => &["控制", "定身", "cc", "immobiliz"],
             "亚索" => &["spell3_casts", "e技能", "champion_id", "deaths", "kills"],
             "e技能" | "踏前斩" => &["spell3_casts", "e技能"],
@@ -628,26 +1070,61 @@ pub fn describe_schema(
     let entities = json!([
         {
             "name": "match_games",
-            "description": "单场对局玩家全量表现表（默认实体，支持基础元数据及全部 215 项 gameplay 指标）",
+            "description": "单场对局玩家全量表现表（默认实体，支持基础元数据、item0~item6、全部 215 项 gameplay 指标，以及编译器自动派生的重伤/破盾标记 has_anti_heal/has_anti_shield 与同局敌我阵营聚合字段 enemy_*/ally_*）",
             "columns": [
                 "platform_id", "game_id", "game_creation", "game_duration",
                 "queue_id", "champion_id", "position", "win", "team_id",
-                "...(+215 statColumns)"
+                "item0", "item1", "item2", "item3", "item4", "item5", "item6",
+                "...(+215 statColumns, +6 self item-counter columns, +24 enemy/ally team-context columns)"
             ]
         },
         {
             "name": "match_items",
-            "description": "逆透视装备表（每局 item0~item6 展开为多行，仅支持列出的字段，不含 215 项对局统计指标）",
-            "extraColumns": ["item_id"],
-            "columns": MATCH_ITEMS_COLUMNS
+            "description": "逆透视装备表（每局 item0~item6 展开为多行，含 game_id/slot/item_id/item_is_anti_heal/item_is_anti_shield 及同局敌我阵营聚合字段 enemy_*/ally_*；slot 0~5 为主装备栏、6 为饰品栏）",
+            "extraColumns": ["item_id", "slot", "item_is_anti_heal", "item_is_anti_shield"],
+            "columns": MATCH_ITEMS_COLUMNS,
+            "supportsTeamContext": true
         },
         {
             "name": "match_augments",
-            "description": "逆透视强化符文表（斗魂竞技场 / 海克斯大乱斗，仅支持列出的字段，不含 215 项对局统计指标）",
-            "extraColumns": ["augment_id"],
-            "columns": MATCH_AUGMENTS_COLUMNS
+            "description": "逆透视强化符文表（斗魂竞技场 / 海克斯大乱斗，含 game_id/slot/augment_id 及同局敌我阵营聚合字段 enemy_*/ally_*）",
+            "extraColumns": ["augment_id", "slot"],
+            "columns": MATCH_AUGMENTS_COLUMNS,
+            "supportsTeamContext": true
         }
     ]);
+
+    let derived_columns: Vec<Value> = DERIVED_DESCRIPTORS
+        .iter()
+        .filter(|d| match entity_ref {
+            Some(ent)
+                if ent == "match_items" || ent == "match_augments" || ent == "match_games" =>
+            {
+                d.entities.contains(&ent)
+            }
+            _ => true,
+        })
+        .filter(|d| {
+            if search_terms.is_empty() {
+                return true;
+            }
+            let f_low = d.field.to_ascii_lowercase();
+            let l_low = d.label.to_lowercase();
+            let c_low = d.category.to_ascii_lowercase();
+            search_terms
+                .iter()
+                .any(|t| f_low.contains(t) || l_low.contains(t) || c_low.contains(t))
+        })
+        .map(|d| {
+            json!({
+                "field": d.field,
+                "type": d.col_type,
+                "label": d.label,
+                "category": d.category,
+                "entities": d.entities,
+            })
+        })
+        .collect();
 
     let metadata_columns: Vec<Value> = METADATA_DESCRIPTORS
         .iter()
@@ -733,22 +1210,28 @@ pub fn describe_schema(
 
     let hint = if !entity_has_stats {
         format!(
-            "实体 '{}' 仅支持 columns 中列出的基础维度与展开字段（不可直接引用 match_games 的 215 项指标）。",
+            "实体 '{}' 支持 columns 基础维度与 derivedColumns 中的敌我阵营上下文/装备标签字段（不可直接引用 match_games 的 215 项个人指标）。",
             entity_ref.unwrap_or("")
         )
     } else if truncated {
         format!(
-            "当前返回 {} 项高频核心指标（总计 {} 项）。传入 q=<中英文关键词>（如 视野/伤害/E技能/金钱/护盾/spell3/calc_）可精确检索，或传 all=true / q=* 获取全部 215 项。",
+            "当前返回 {} 项高频核心指标（总计 {} 项）与 {} 项派生字段（含重伤/破盾与敌我阵营治疗/护盾上下文）。传入 q=<中英文关键词>（如 重伤/破盾/对手/治疗/护盾/视野/伤害/E技能）可精确检索，或传 all=true / q=* 获取全部 215 项。",
             stat_columns.len(),
-            STAT_COLUMNS.len()
+            STAT_COLUMNS.len(),
+            derived_columns.len()
         )
-    } else if !search_terms.is_empty() && stat_columns.is_empty() && metadata_columns.is_empty() {
+    } else if !search_terms.is_empty()
+        && stat_columns.is_empty()
+        && metadata_columns.is_empty()
+        && derived_columns.is_empty()
+    {
         "未匹配到对应字段，可换更简短的中英文词根重试，或传 all=true 浏览全部 215 项指标。".to_string()
     } else {
         format!(
-            "已返回 {} 项统计指标（共 {} 项）与 {} 项元数据字段。",
+            "已返回 {} 项统计指标（共 {} 项）、{} 项派生上下文字段与 {} 项元数据字段。",
             stat_columns.len(),
             STAT_COLUMNS.len(),
+            derived_columns.len(),
             metadata_columns.len()
         )
     };
@@ -814,6 +1297,7 @@ pub fn describe_schema(
     json!({
         "entities": entities,
         "metadataColumns": metadata_columns,
+        "derivedColumns": derived_columns,
         "statColumns": stat_columns,
         "totalStatColumns": STAT_COLUMNS.len(),
         "matchedStatColumns": stat_columns.len(),
@@ -822,15 +1306,36 @@ pub fn describe_schema(
         "entityFilter": entity_norm,
         "hint": hint,
         "aggregates": ["avg", "sum", "max", "min", "count"],
+        "filterConditionOps": ["=", "!=", ">", ">=", "<", "<=", "in", "not_in"],
+        "itemTagGroups": {
+            "anti_heal_completed": {
+                "label": "重伤成装（凡性的提醒/莫雷洛秘典/荆棘之甲/炼金朋克链锯剑，含海克斯/斗魂变体）",
+                "ids": ANTI_HEAL_COMPLETED_ITEM_IDS
+            },
+            "anti_heal_components": {
+                "label": "重伤散件（死刑宣告/湮灭宝珠/棘刺背心）",
+                "ids": ANTI_HEAL_COMPONENT_ITEM_IDS
+            },
+            "anti_heal_all": {
+                "label": "全部重伤装备（成装 + 散件）",
+                "ids": ANTI_HEAL_ITEM_IDS
+            },
+            "anti_shield": {
+                "label": "破盾装备（巨蛇之牙，含海克斯/斗魂变体）",
+                "ids": ANTI_SHIELD_ITEM_IDS
+            }
+        },
         "vizTypes": ["line", "bar", "radar", "pie", "scatter", "stat-card", "list"],
         "compareModes": ["overlay", "aggregate"],
         "expressionRules": {
-            "operators": ["+", "-", "*", "/", "(", ")"],
-            "functions": ["MAX(a,b,...)", "MIN(a,b,...)", "ABS(x)", "ROUND(x[,d])", "IFNULL(a,b)", "CAST(x AS REAL|INTEGER)"],
+            "operators": ["+", "-", "*", "/", "(", ")", "=", "!=", "<", "<=", ">", ">=", "AND", "OR", "NOT", "IN", "IS NULL", "IS NOT NULL"],
+            "conditionals": ["CASE WHEN <cond> THEN <expr> [ELSE <expr>] END", "NULL"],
+            "functions": ["MAX(a,b,...)", "MIN(a,b,...)", "ABS(x)", "ROUND(x[,d])", "IFNULL(a,b)", "COALESCE(a,b,...)", "NULLIF(a,b)", "CAST(x AS REAL|INTEGER)"],
             "notes": [
-                "使用自定义 expression 时必须提供 alias（以字母/汉字/下划线开头，1~64 字符，禁止空格和标点）",
+                "使用自定义 expression 时必须提供 alias（以字母/汉字/下划线开头，1~64 字符，禁止空格和标点如 /）",
                 "禁止子查询、分号或白名单外函数/字段；胜率可用 expression: \"win * 100.0\" 配合 aggregate: \"avg\"",
-                "filters.limit 最大 2000，outputLimit 最大 500；filters 支持 matchResult(win|loss|all)、queueId、championId、position、itemId、augmentId"
+                "条件统计示例：对局中敌方高治疗时出重伤率可用 expression: \"CASE WHEN enemy_total_heal >= 60000 THEN has_anti_heal * 100.0 ELSE NULL END\" 配合 aggregate: \"avg\"；计数可用 metric.distinct: true（如 COUNT(DISTINCT game_id)）",
+                "filters.limit 最大 2000，outputLimit 最大 500；filters 支持 matchResult(win|loss|all)、queueId、championId、position、itemId、augmentId，以及通用条件数组 conditions: [{\"field\": \"enemy_total_heal\", \"op\": \">=\", \"value\": 60000}]（在取最近 limit 场后生效）"
             ]
         },
         "examples": examples
@@ -927,7 +1432,7 @@ mod tests {
             assert!(fields.contains(&expected_field), "English keyword '{}' missed '{}'", kw, expected_field);
         }
 
-        // Entity filter for match_items hides match_games stat columns and keeps item_id
+        // Entity filter for match_items hides match_games stat columns and keeps item_id, game_id, slot, enemy_*
         let items = describe_schema(None, Some("match_items"), true);
         assert!(items["statColumns"].as_array().unwrap().is_empty());
         let item_meta: Vec<&str> = items["metadataColumns"]
@@ -937,6 +1442,40 @@ mod tests {
             .filter_map(|v| v["field"].as_str())
             .collect();
         assert!(item_meta.contains(&"item_id"));
+        assert!(item_meta.contains(&"game_id"));
+        assert!(item_meta.contains(&"slot"));
         assert!(!item_meta.contains(&"augment_id"));
+        let item_derived: Vec<&str> = items["derivedColumns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["field"].as_str())
+            .collect();
+        assert!(item_derived.contains(&"item_is_anti_heal"));
+        assert!(item_derived.contains(&"item_is_anti_shield"));
+        assert!(item_derived.contains(&"enemy_total_heal"));
+
+        // Chinese counter-item & enemy context search finds derived columns + itemTagGroups
+        let counter = describe_schema(Some("重伤 破盾 对手"), None, false);
+        let counter_derived: Vec<&str> = counter["derivedColumns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["field"].as_str())
+            .collect();
+        assert!(counter_derived.contains(&"has_anti_heal"));
+        assert!(counter_derived.contains(&"has_anti_shield"));
+        assert!(counter_derived.contains(&"enemy_total_heal"));
+        assert!(counter_derived.contains(&"enemy_effective_heal_and_shielding"));
+        assert!(counter["itemTagGroups"]["anti_heal_all"]["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_i64() == Some(3033)));
+        assert!(counter["itemTagGroups"]["anti_shield"]["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_i64() == Some(6695)));
     }
 }

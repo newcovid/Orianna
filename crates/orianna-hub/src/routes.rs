@@ -12,8 +12,9 @@ use axum::{Json, Router};
 use orianna_core::{
     analyze_laning_phase, analyze_match_timeline_bundle, analyze_objective_fights,
     analyze_player_pacing, analyze_timeline_overview, analyze_turning_points, describe_schema,
-    parse_sgp_game_summary, parse_sgp_timeline, validate_plugin_config, CoreError, GlobalFilters,
-    MatchBundle, MatchListFilter, OriannaDb, PlayerQueryInput, PluginConfig, PluginDataQuery,
+    is_anti_heal_completed_item, is_anti_heal_item, is_anti_shield_item, parse_sgp_game_summary,
+    parse_sgp_timeline, validate_plugin_config, CoreError, GlobalFilters, MatchBundle,
+    MatchContextScope, MatchListFilter, OriannaDb, PlayerQueryInput, PluginConfig, PluginDataQuery,
     PluginFilters, TimelineSummary,
 };
 use serde::Deserialize;
@@ -216,6 +217,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/bot/group/{group_id}/compare", post(bot_group_compare))
         .route("/bot/group/{group_id}/craft-plugin", post(bot_craft_plugin))
         .route("/bot/group/{group_id}/query", post(bot_group_query))
+        .route(
+            "/bot/group/{group_id}/matches-context",
+            post(bot_group_matches_context),
+        )
         .route("/bot/group/{group_id}/live", get(bot_group_live))
         .route("/bot/group/{group_id}/weekly", get(bot_group_weekly))
         .route("/bot/events/pending", get(bot_pending_events))
@@ -1770,6 +1775,8 @@ struct BotCraftPluginReq {
     config: PluginConfig,
     #[serde(default)]
     global_filters: Option<GlobalFilters>,
+    #[serde(default = "default_true")]
+    create_share: bool,
 }
 
 async fn bot_craft_plugin(
@@ -1824,28 +1831,33 @@ async fn bot_craft_plugin(
         }
     }
 
-    let title = req
-        .config
-        .manifest
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("AI 生成插件")
-        .to_string();
+    let share_url = if req.create_share {
+        let title = req
+            .config
+            .manifest
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("AI 生成插件")
+            .to_string();
 
-    let share = state
-        .hub_db
-        .create_share(
-            "plugin",
-            &title,
-            &json!({
-                "plugin": req.config,
-                "datasets": preview_datasets,
-                "globalFilters": req.global_filters,
-            }),
-            "bot_ai",
-            Some(72),
-        )
-        .map_err(ApiError::internal)?;
+        let share = state
+            .hub_db
+            .create_share(
+                "plugin",
+                &title,
+                &json!({
+                    "plugin": req.config,
+                    "datasets": preview_datasets,
+                    "globalFilters": req.global_filters,
+                }),
+                "bot_ai",
+                Some(72),
+            )
+            .map_err(ApiError::internal)?;
+        Some(format!("{}/s/{}", state.config.public_base_url, share.token))
+    } else {
+        None
+    };
 
     Ok(Json(json!({
         "valid": true,
@@ -1853,7 +1865,7 @@ async fn bot_craft_plugin(
         "resolvedPlayers": resolved_json,
         "skippedCount": skipped_count,
         "previewDatasets": preview_datasets,
-        "shareUrl": format!("{}/s/{}", state.config.public_base_url, share.token),
+        "shareUrl": share_url,
     })))
 }
 
@@ -1915,18 +1927,408 @@ async fn bot_group_query(
             other => ApiError::internal(other.to_string()),
         })?;
 
-    let row_cap = req.max_rows_per_player.unwrap_or(100).clamp(1, 200);
+    let row_cap = req.max_rows_per_player.unwrap_or(100).clamp(1, 2000);
+    let mut any_truncated = false;
+    let mut dataset_payloads = Vec::with_capacity(datasets.len());
     for ds in &mut datasets {
-        if ds.rows.len() > row_cap {
+        let total_before_cap = ds.rows.len();
+        let truncated = total_before_cap > row_cap;
+        if truncated {
             ds.rows.truncate(row_cap);
+            any_truncated = true;
         }
+        dataset_payloads.push(json!({
+            "player": ds.player,
+            "rows": ds.rows,
+            "rowCount": ds.rows.len(),
+            "totalRowsBeforeCap": total_before_cap,
+            "truncated": truncated,
+        }));
     }
 
     Ok(Json(json!({
         "status": "available",
         "resolvedPlayers": resolved_json,
         "skippedCount": skipped_count,
-        "datasets": datasets,
+        "maxRowsPerPlayer": row_cap,
+        "anyTruncated": any_truncated,
+        "datasets": dataset_payloads,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BotMatchesContextReq {
+    #[serde(default)]
+    qq_openids: Vec<String>,
+    #[serde(default)]
+    all_members: bool,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    queue_id: Option<i64>,
+    #[serde(default)]
+    queue_ids: Vec<i64>,
+    #[serde(default = "default_context_limit")]
+    limit: u32,
+    #[serde(default = "default_true")]
+    include_participants: bool,
+}
+
+fn default_context_limit() -> u32 {
+    100
+}
+
+#[derive(Default)]
+struct TeamAggregate {
+    team_id: i64,
+    win: bool,
+    participant_count: usize,
+    kills: i64,
+    deaths: i64,
+    assists: i64,
+    total_damage: i64,
+    total_damage_taken: i64,
+    damage_self_mitigated: i64,
+    total_heal: i64,
+    heals_on_teammates: i64,
+    shielding_on_teammates: i64,
+    effective_heal_and_shielding: i64,
+    max_heal: i64,
+    max_heal_champion_id: i64,
+    max_heal_champion_name: String,
+    max_effective_heal_and_shielding: i64,
+    max_shield_champion_id: i64,
+    max_shield_champion_name: String,
+    anti_heal_players: usize,
+    anti_shield_players: usize,
+    champions: Vec<Value>,
+}
+
+impl TeamAggregate {
+    fn to_json(&self, duration_secs: i64) -> Value {
+        let mins = (duration_secs as f64 / 60.0).max(1.0);
+        json!({
+            "teamId": self.team_id,
+            "win": self.win,
+            "participantCount": self.participant_count,
+            "kills": self.kills,
+            "deaths": self.deaths,
+            "assists": self.assists,
+            "totalDamage": self.total_damage,
+            "totalDamageTaken": self.total_damage_taken,
+            "damageSelfMitigated": self.damage_self_mitigated,
+            "totalHeal": self.total_heal,
+            "healsOnTeammates": self.heals_on_teammates,
+            "shieldingOnTeammates": self.shielding_on_teammates,
+            "effectiveHealAndShielding": self.effective_heal_and_shielding,
+            "healPerMinute": ((self.total_heal as f64 / mins) * 10.0).round() / 10.0,
+            "effectiveHealAndShieldingPerMinute": ((self.effective_heal_and_shielding as f64 / mins) * 10.0).round() / 10.0,
+            "maxHeal": self.max_heal,
+            "maxHealChampionId": self.max_heal_champion_id,
+            "maxHealChampionName": self.max_heal_champion_name,
+            "maxEffectiveHealAndShielding": self.max_effective_heal_and_shielding,
+            "maxShieldChampionId": self.max_shield_champion_id,
+            "maxShieldChampionName": self.max_shield_champion_name,
+            "antiHealPlayers": self.anti_heal_players,
+            "antiShieldPlayers": self.anti_shield_players,
+            "champions": self.champions,
+        })
+    }
+}
+
+async fn bot_group_matches_context(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(group_id): Path<String>,
+    Json(req): Json<BotMatchesContextReq>,
+) -> ApiResult<Json<Value>> {
+    let _bot = resolve_bot_auth(&state, &headers, Some(&group_id))?;
+    let (resolved, skipped_count) = resolve_authorized_group_targets(
+        &state.hub_db,
+        &group_id,
+        None,
+        &req.qq_openids,
+        req.all_members,
+    )?;
+    let resolved_json = bindings_to_resolved_json(&resolved);
+
+    if resolved.is_empty() {
+        return Ok(Json(json!({
+            "status": "empty",
+            "detail": "所选成员均未在本群绑定或未开启战绩共享。",
+            "resolvedPlayers": [],
+            "skippedCount": skipped_count,
+            "matchCount": 0,
+            "fullRosterMatchCount": 0,
+            "matches": [],
+        })));
+    }
+
+    let scope_str = req
+        .scope
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "group_recent".to_string());
+    let scope = match scope_str.as_str() {
+        "per_player_recent" | "per_player" => MatchContextScope::PerPlayerRecent,
+        _ => MatchContextScope::GroupRecent,
+    };
+    let canonical_scope = match scope {
+        MatchContextScope::GroupRecent => "group_recent",
+        MatchContextScope::PerPlayerRecent => "per_player_recent",
+    };
+
+    let mut effective_queues: Vec<i64> = req.queue_ids.iter().copied().filter(|&q| q > 0).collect();
+    if let Some(q) = req.queue_id {
+        if q > 0 && !effective_queues.contains(&q) {
+            effective_queues.push(q);
+        }
+    }
+
+    let target_puuids: Vec<String> = resolved.iter().map(|b| b.puuid.clone()).collect();
+    let target_puuid_set: HashSet<&str> = target_puuids.iter().map(String::as_str).collect();
+
+    let all_auth = state
+        .hub_db
+        .list_group_authorized_bindings(&group_id)
+        .map_err(ApiError::internal)?;
+    let auth_map: HashMap<&str, &crate::hub_db::PlayerBinding> = all_auth
+        .iter()
+        .map(|b| (b.puuid.as_str(), b))
+        .collect();
+
+    let raw_matches = state
+        .matches_db
+        .get_matches_context(&target_puuids, scope, &effective_queues, req.limit)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let mut full_roster_count = 0usize;
+    let mut match_records = Vec::with_capacity(raw_matches.len());
+
+    for detail in raw_matches {
+        let dur = detail.match_info.game_duration;
+        let mut teams: HashMap<i64, TeamAggregate> = HashMap::new();
+
+        for p in &detail.participants {
+            let main_items = [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5];
+            let has_ah = main_items.iter().any(|&id| is_anti_heal_item(id));
+            let has_as = main_items.iter().any(|&id| is_anti_shield_item(id));
+            let stat_i64 = |k: &str| p.stats.get(k).copied().unwrap_or(0.0).round() as i64;
+            let heal = stat_i64("total_heal");
+            let ally_heal = stat_i64("total_heals_on_teammates");
+            let ally_shield = stat_i64("total_damage_shielded_on_teammates");
+            let eff_hs = stat_i64("effective_heal_and_shielding");
+
+            let agg = teams.entry(p.team_id).or_insert_with(|| TeamAggregate {
+                team_id: p.team_id,
+                win: p.win,
+                ..Default::default()
+            });
+            agg.participant_count += 1;
+            agg.kills += stat_i64("kills");
+            agg.deaths += stat_i64("deaths");
+            agg.assists += stat_i64("assists");
+            agg.total_damage += stat_i64("total_damage_dealt_to_champions");
+            agg.total_damage_taken += stat_i64("total_damage_taken");
+            agg.damage_self_mitigated += stat_i64("damage_self_mitigated");
+            agg.total_heal += heal;
+            agg.heals_on_teammates += ally_heal;
+            agg.shielding_on_teammates += ally_shield;
+            agg.effective_heal_and_shielding += eff_hs;
+            if heal > agg.max_heal {
+                agg.max_heal = heal;
+                agg.max_heal_champion_id = p.champion_id;
+                agg.max_heal_champion_name = p.champion_name.clone();
+            }
+            if eff_hs > agg.max_effective_heal_and_shielding {
+                agg.max_effective_heal_and_shielding = eff_hs;
+                agg.max_shield_champion_id = p.champion_id;
+                agg.max_shield_champion_name = p.champion_name.clone();
+            }
+            if has_ah {
+                agg.anti_heal_players += 1;
+            }
+            if has_as {
+                agg.anti_shield_players += 1;
+            }
+            agg.champions.push(json!({
+                "championId": p.champion_id,
+                "championName": p.champion_name,
+            }));
+        }
+
+        let has_both_teams = teams.len() >= 2 && detail.participants.len() >= 2;
+        if has_both_teams {
+            full_roster_count += 1;
+        }
+
+        let team_stats_json: serde_json::Map<String, Value> = teams
+            .iter()
+            .map(|(tid, agg)| (tid.to_string(), agg.to_json(dur)))
+            .collect();
+
+        let mut group_members_out = Vec::new();
+        let mut participants_out = Vec::new();
+
+        for p in &detail.participants {
+            let auth_binding = auth_map.get(p.puuid.as_str()).copied();
+            let is_group_member = auth_binding.is_some();
+            let is_target_member = target_puuid_set.contains(p.puuid.as_str());
+
+            let main_items: Vec<i64> = [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5]
+                .into_iter()
+                .filter(|&id| id > 0)
+                .collect();
+            let anti_heal_items: Vec<i64> = main_items
+                .iter()
+                .copied()
+                .filter(|&id| is_anti_heal_item(id))
+                .collect();
+            let anti_heal_completed_items: Vec<i64> = main_items
+                .iter()
+                .copied()
+                .filter(|&id| is_anti_heal_completed_item(id))
+                .collect();
+            let anti_shield_items: Vec<i64> = main_items
+                .iter()
+                .copied()
+                .filter(|&id| is_anti_shield_item(id))
+                .collect();
+            let has_ah = !anti_heal_items.is_empty();
+            let has_ah_comp = !anti_heal_completed_items.is_empty();
+            let has_as = !anti_shield_items.is_empty();
+
+            let augments: Vec<i64> = [
+                p.player_augment_1,
+                p.player_augment_2,
+                p.player_augment_3,
+                p.player_augment_4,
+                p.player_augment_5,
+                p.player_augment_6,
+            ]
+            .into_iter()
+            .filter(|&id| id > 0)
+            .collect();
+
+            let stat_i64 = |k: &str| p.stats.get(k).copied().unwrap_or(0.0).round() as i64;
+
+            // Privacy: unauthorized strangers / unshared members NEVER expose Riot ID or PUUID
+            let masked_name = if let Some(b) = auth_binding {
+                b.game_name.clone()
+            } else if !p.champion_name.is_empty() {
+                format!("路人({})", p.champion_name)
+            } else {
+                format!("召唤师#{}", p.participant_id)
+            };
+
+            let enemy_team_id = if p.team_id == 100 {
+                200
+            } else if p.team_id == 200 {
+                100
+            } else {
+                0
+            };
+            let enemy_stats_val = teams
+                .get(&enemy_team_id)
+                .map(|agg| agg.to_json(dur))
+                .unwrap_or(Value::Null);
+
+            if is_target_member {
+                group_members_out.push(json!({
+                    "qqOpenid": auth_binding.and_then(|b| b.qq_openid.clone()),
+                    "puuid": p.puuid,
+                    "gameName": masked_name,
+                    "teamId": p.team_id,
+                    "championId": p.champion_id,
+                    "championName": p.champion_name,
+                    "position": p.position,
+                    "win": p.win,
+                    "kills": stat_i64("kills"),
+                    "deaths": stat_i64("deaths"),
+                    "assists": stat_i64("assists"),
+                    "damage": stat_i64("total_damage_dealt_to_champions"),
+                    "damageTaken": stat_i64("total_damage_taken"),
+                    "damageSelfMitigated": stat_i64("damage_self_mitigated"),
+                    "totalHeal": stat_i64("total_heal"),
+                    "healsOnTeammates": stat_i64("total_heals_on_teammates"),
+                    "shieldingOnTeammates": stat_i64("total_damage_shielded_on_teammates"),
+                    "effectiveHealAndShielding": stat_i64("effective_heal_and_shielding"),
+                    "goldEarned": stat_i64("gold_earned"),
+                    "visionScore": stat_i64("vision_score"),
+                    "items": main_items,
+                    "trinket": p.item6,
+                    "augments": augments,
+                    "antiHealItems": anti_heal_items,
+                    "antiHealCompletedItems": anti_heal_completed_items,
+                    "antiShieldItems": anti_shield_items,
+                    "hasAntiHeal": has_ah,
+                    "hasAntiHealCompleted": has_ah_comp,
+                    "hasAntiShield": has_as,
+                    "hasAntiHealOrShield": has_ah || has_as,
+                    "enemyTeamStats": enemy_stats_val,
+                }));
+            }
+
+            if req.include_participants {
+                participants_out.push(json!({
+                    "player": masked_name,
+                    "isGroupMember": is_group_member,
+                    "isTargetMember": is_target_member,
+                    "teamId": p.team_id,
+                    "subteamId": p.subteam_id,
+                    "championId": p.champion_id,
+                    "championName": p.champion_name,
+                    "position": p.position,
+                    "win": p.win,
+                    "kills": stat_i64("kills"),
+                    "deaths": stat_i64("deaths"),
+                    "assists": stat_i64("assists"),
+                    "damage": stat_i64("total_damage_dealt_to_champions"),
+                    "damageTaken": stat_i64("total_damage_taken"),
+                    "damageSelfMitigated": stat_i64("damage_self_mitigated"),
+                    "totalHeal": stat_i64("total_heal"),
+                    "healsOnTeammates": stat_i64("total_heals_on_teammates"),
+                    "shieldingOnTeammates": stat_i64("total_damage_shielded_on_teammates"),
+                    "effectiveHealAndShielding": stat_i64("effective_heal_and_shielding"),
+                    "goldEarned": stat_i64("gold_earned"),
+                    "visionScore": stat_i64("vision_score"),
+                    "items": main_items,
+                    "trinket": p.item6,
+                    "augments": augments,
+                    "hasAntiHeal": has_ah,
+                    "hasAntiHealCompleted": has_ah_comp,
+                    "hasAntiShield": has_as,
+                }));
+            }
+        }
+
+        let mut match_obj = json!({
+            "platformId": detail.match_info.platform_id,
+            "gameId": detail.match_info.game_id,
+            "queueId": detail.match_info.queue_id,
+            "gameMode": detail.match_info.game_mode,
+            "gameCreation": detail.match_info.game_creation,
+            "gameDuration": dur,
+            "participantCount": detail.participants.len(),
+            "hasFullEnemyContext": has_both_teams,
+            "teamStats": team_stats_json,
+            "groupMembers": group_members_out,
+        });
+        if req.include_participants {
+            match_obj["participants"] = json!(participants_out);
+        }
+        match_records.push(match_obj);
+    }
+
+    Ok(Json(json!({
+        "status": "available",
+        "scope": canonical_scope,
+        "resolvedPlayers": resolved_json,
+        "skippedCount": skipped_count,
+        "matchCount": match_records.len(),
+        "fullRosterMatchCount": full_roster_count,
+        "matches": match_records,
     })))
 }
 

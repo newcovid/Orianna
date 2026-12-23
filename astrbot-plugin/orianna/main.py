@@ -1,4 +1,4 @@
-"""Orianna v2.2 AstrBot plugin for 小乐机器人 (Ligne Claire cards, 7-type custom charts, group_shell bridge)."""
+"""Orianna v2.3 AstrBot plugin for 小乐机器人 (Ligne Claire cards, 7-type custom charts, enemy-context & group_shell bridge)."""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +8,7 @@ import logging
 import re
 import time
 import uuid
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,13 @@ try:
 except ImportError:
     AstrImage = None
     AstrPlain = None
+
+try:
+    from astrbot.core.agent.tool import ToolSet as _AstrToolSet
+    from astrbot.core.provider.entities import ProviderRequest as _AstrProviderRequest
+except Exception:
+    _AstrToolSet = None
+    _AstrProviderRequest = Any  # type: ignore[misc,assignment]
 
 try:
     from astrbot.core.agent.context.qq_policy import agent_scope as _agent_scope
@@ -61,6 +69,7 @@ from .lol_zh_cn import (
     fmt_duration_zh,
     fmt_elapsed_zh,
     fmt_num_zh,
+    item_tags,
     item_zh,
     live_state_zh,
     localize_player_name,
@@ -68,6 +77,7 @@ from .lol_zh_cn import (
     perk_zh,
     position_zh,
     queue_zh,
+    search_items_zh,
     spell_zh,
 )
 from .timeline_formatter import (
@@ -199,6 +209,31 @@ _PRIVACY_ALIASES: dict[str, str] = {
 
 _on_decorating_result = getattr(filter, "on_decorating_result", None) or (lambda **k: lambda f: f)
 _after_message_sent = getattr(filter, "after_message_sent", None) or (lambda **k: lambda f: f)
+_on_llm_request = getattr(filter, "on_llm_request", None) or (lambda **k: lambda f: f)
+
+_ORIANNA_USER_TOOL_NAMES: tuple[str, ...] = (
+    "lol_recent_matches",
+    "lol_match_review",
+    "lol_timeline_overview",
+    "lol_timeline_laning",
+    "lol_timeline_objectives",
+    "lol_timeline_turning_points",
+    "lol_timeline_player_pacing",
+    "lol_squad_synergy",
+    "lol_compare_players",
+    "lol_metrics_schema",
+    "lol_craft_plugin",
+    "lol_query_dataset",
+    "lol_match_context_dataset",
+    "lol_live_status",
+    "lol_bind_account",
+    "lol_privacy_toggle",
+)
+_ORIANNA_ADMIN_TOOL_NAMES: tuple[str, ...] = (
+    "lol_admin_bind_account",
+    "lol_admin_unbind_account",
+)
+_ORIANNA_ALL_TOOL_NAMES: tuple[str, ...] = _ORIANNA_USER_TOOL_NAMES + _ORIANNA_ADMIN_TOOL_NAMES
 
 
 class OriannaGroupGuard(filter.CustomFilter):
@@ -633,11 +668,341 @@ def _build_global_filters(
     return (gf or None), tags
 
 
+def _percentile_int(sorted_vals: list[int], pct: float) -> int:
+    if not sorted_vals:
+        return 0
+    if len(sorted_vals) == 1:
+        return int(sorted_vals[0])
+    pos = max(0.0, min(1.0, pct)) * (len(sorted_vals) - 1)
+    lo = int(pos)
+    hi = min(len(sorted_vals) - 1, lo + 1)
+    frac = pos - lo
+    return int(round(sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac))
+
+
+def _enrich_team_stats_zh(ts: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(ts, dict):
+        return None
+    out = dict(ts)
+    champs_zh: list[str] = []
+    for c in ts.get("champions") or []:
+        if isinstance(c, dict):
+            champs_zh.append(champion_zh(c.get("championId"), c.get("championName")))
+    out["championsZh"] = champs_zh
+    if ts.get("maxHealChampionId") or ts.get("maxHealChampionName"):
+        out["maxHealChampionZh"] = champion_zh(
+            ts.get("maxHealChampionId"), ts.get("maxHealChampionName")
+        )
+    if ts.get("maxShieldChampionId") or ts.get("maxShieldChampionName"):
+        out["maxShieldChampionZh"] = champion_zh(
+            ts.get("maxShieldChampionId"), ts.get("maxShieldChampionName")
+        )
+    return out
+
+
+def _localize_and_summarize_matches_context(
+    raw_matches: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Localize Hub `matches-context` records to zh-CN and compute anti-heal / anti-shield summary."""
+    enriched_matches: list[dict[str, Any]] = []
+    flat_member_rows: list[dict[str, Any]] = []
+    match_enemy_heals: list[int] = []
+    match_enemy_eff_hs: list[int] = []
+    match_enemy_ally_shields: list[int] = []
+    queue_counter: Counter[str] = Counter()
+
+    for m in raw_matches:
+        if not isinstance(m, dict):
+            continue
+        qid = m.get("queueId")
+        gmode = m.get("gameMode")
+        q_zh = queue_zh(qid, gmode)
+        queue_counter[q_zh] += 1
+        played_at = _fmt_played_at_bj(m.get("gameCreation"))
+        dur_sec = int(m.get("gameDuration") or 0)
+        has_enemy_ctx = bool(m.get("hasFullEnemyContext"))
+
+        raw_team_stats = m.get("teamStats") or {}
+        loc_team_stats: dict[str, Any] = {}
+        for tid_k, ts in raw_team_stats.items():
+            loc_ts = _enrich_team_stats_zh(ts)
+            if loc_ts is not None:
+                loc_team_stats[str(tid_k)] = loc_ts
+
+        loc_members: list[dict[str, Any]] = []
+        recorded_enemy_teams: set[int] = set()
+        for gm in m.get("groupMembers") or []:
+            if not isinstance(gm, dict):
+                continue
+            cid = gm.get("championId")
+            cname = gm.get("championName")
+            cz = champion_zh(cid, cname)
+            items = [int(x) for x in (gm.get("items") or []) if int(x or 0) > 0]
+            ah_items = [int(x) for x in (gm.get("antiHealItems") or []) if int(x or 0) > 0]
+            ahc_items = [int(x) for x in (gm.get("antiHealCompletedItems") or []) if int(x or 0) > 0]
+            as_items = [int(x) for x in (gm.get("antiShieldItems") or []) if int(x or 0) > 0]
+            augs = [int(x) for x in (gm.get("augments") or []) if int(x or 0) > 0]
+
+            ets = _enrich_team_stats_zh(gm.get("enemyTeamStats"))
+            if has_enemy_ctx and isinstance(ets, dict):
+                etid = int(ets.get("teamId") or 0)
+                if etid not in recorded_enemy_teams:
+                    recorded_enemy_teams.add(etid)
+                    match_enemy_heals.append(int(ets.get("totalHeal") or 0))
+                    match_enemy_eff_hs.append(int(ets.get("effectiveHealAndShielding") or 0))
+                    match_enemy_ally_shields.append(int(ets.get("shieldingOnTeammates") or 0))
+
+            gm_out = dict(gm)
+            gm_out["championZh"] = cz
+            gm_out["positionZh"] = position_zh(gm.get("position"))
+            gm_out["itemsZh"] = [item_zh(i) for i in items]
+            gm_out["antiHealItemsZh"] = [item_zh(i) for i in ah_items]
+            gm_out["antiHealCompletedItemsZh"] = [item_zh(i) for i in ahc_items]
+            gm_out["antiShieldItemsZh"] = [item_zh(i) for i in as_items]
+            gm_out["augmentsZh"] = [augment_zh(a) for a in augs]
+            gm_out["enemyTeamStats"] = ets
+            loc_members.append(gm_out)
+
+            et = ets if isinstance(ets, dict) else {}
+            flat_member_rows.append(
+                {
+                    "platform_id": m.get("platformId"),
+                    "game_id": m.get("gameId"),
+                    "queue_id": qid,
+                    "queue_zh": q_zh,
+                    "game_creation": m.get("gameCreation"),
+                    "played_at": played_at,
+                    "game_duration": dur_sec,
+                    "has_full_enemy_context": has_enemy_ctx,
+                    "player_name": gm.get("gameName") or "群友",
+                    "puuid": gm.get("puuid") or "",
+                    "team_id": gm.get("teamId"),
+                    "champion_id": cid,
+                    "champion_zh": cz,
+                    "win": bool(gm.get("win")),
+                    "kills": int(gm.get("kills") or 0),
+                    "deaths": int(gm.get("deaths") or 0),
+                    "assists": int(gm.get("assists") or 0),
+                    "damage": int(gm.get("damage") or 0),
+                    "items": items,
+                    "items_zh": gm_out["itemsZh"],
+                    "anti_heal_items": ah_items,
+                    "anti_heal_items_zh": gm_out["antiHealItemsZh"],
+                    "anti_heal_completed_items": ahc_items,
+                    "anti_shield_items": as_items,
+                    "anti_shield_items_zh": gm_out["antiShieldItemsZh"],
+                    "has_anti_heal": bool(gm.get("hasAntiHeal")),
+                    "has_anti_heal_completed": bool(gm.get("hasAntiHealCompleted")),
+                    "has_anti_shield": bool(gm.get("hasAntiShield")),
+                    "has_anti_heal_or_shield": bool(gm.get("hasAntiHealOrShield")),
+                    "enemy_total_heal": int(et.get("totalHeal") or 0),
+                    "enemy_heal_per_minute": float(et.get("healPerMinute") or 0.0),
+                    "enemy_heals_on_teammates": int(et.get("healsOnTeammates") or 0),
+                    "enemy_shielding_on_teammates": int(et.get("shieldingOnTeammates") or 0),
+                    "enemy_effective_heal_and_shielding": int(et.get("effectiveHealAndShielding") or 0),
+                    "enemy_effective_heal_and_shielding_per_minute": float(
+                        et.get("effectiveHealAndShieldingPerMinute") or 0.0
+                    ),
+                    "enemy_damage_self_mitigated": int(et.get("damageSelfMitigated") or 0),
+                    "enemy_max_heal": int(et.get("maxHeal") or 0),
+                    "enemy_max_effective_heal_and_shielding": int(
+                        et.get("maxEffectiveHealAndShielding") or 0
+                    ),
+                    "enemy_top_healer_zh": et.get("maxHealChampionZh") or "",
+                    "enemy_top_shielder_zh": et.get("maxShieldChampionZh") or "",
+                    "enemy_champions_zh": et.get("championsZh") or [],
+                }
+            )
+
+        loc_parts: list[dict[str, Any]] | None = None
+        if isinstance(m.get("participants"), list):
+            loc_parts = []
+            for p in m["participants"]:
+                if not isinstance(p, dict):
+                    continue
+                p_items = [int(x) for x in (p.get("items") or []) if int(x or 0) > 0]
+                p_augs = [int(x) for x in (p.get("augments") or []) if int(x or 0) > 0]
+                p_out = dict(p)
+                p_out["player"] = localize_player_name(
+                    p.get("player"), p.get("championId"), p.get("championName")
+                )
+                p_out["championZh"] = champion_zh(p.get("championId"), p.get("championName"))
+                p_out["itemsZh"] = [item_zh(i) for i in p_items]
+                p_out["augmentsZh"] = [augment_zh(a) for a in p_augs]
+                loc_parts.append(p_out)
+
+        m_out: dict[str, Any] = {
+            "platformId": m.get("platformId"),
+            "gameId": m.get("gameId"),
+            "queueId": qid,
+            "queueName": q_zh,
+            "gameMode": gmode,
+            "gameCreation": m.get("gameCreation"),
+            "playedAt": played_at,
+            "gameDuration": dur_sec,
+            "durationText": fmt_duration_zh(dur_sec),
+            "participantCount": int(m.get("participantCount") or 0),
+            "hasFullEnemyContext": has_enemy_ctx,
+            "teamStats": loc_team_stats,
+            "groupMembers": loc_members,
+        }
+        if loc_parts is not None:
+            m_out["participants"] = loc_parts
+        enriched_matches.append(m_out)
+
+    sorted_heals = sorted(match_enemy_heals)
+    sorted_eff_hs = sorted(match_enemy_eff_hs)
+    sorted_ally_shields = sorted(match_enemy_ally_shields)
+
+    # Adaptive top-quartile (p75) thresholds with sane floors so small samples remain meaningful.
+    high_heal_thr = max(50000, _percentile_int(sorted_heals, 0.75)) if sorted_heals else 60000
+    high_eff_hs_thr = max(6000, _percentile_int(sorted_eff_hs, 0.75)) if sorted_eff_hs else 8000
+    high_ally_shield_thr = (
+        max(3000, _percentile_int(sorted_ally_shields, 0.75)) if sorted_ally_shields else 4000
+    )
+
+    by_player: dict[str, dict[str, Any]] = {}
+    for row in flat_member_rows:
+        pname = str(row["player_name"])
+        st = by_player.setdefault(
+            pname,
+            {
+                "player": pname,
+                "games": 0,
+                "fullRosterGames": 0,
+                "wins": 0,
+                "antiHealGames": 0,
+                "antiHealCompletedGames": 0,
+                "antiShieldGames": 0,
+                "eitherGames": 0,
+                "highEnemyHealGames": 0,
+                "highEnemyHealAntiHealGames": 0,
+                "highEnemyShieldGames": 0,
+                "highEnemyShieldAntiShieldGames": 0,
+                "highEnemyHealOrShieldGames": 0,
+                "highEnemyHealOrShieldCounterGames": 0,
+                "itemCounter": Counter(),
+            },
+        )
+        st["games"] += 1
+        if row["win"]:
+            st["wins"] += 1
+        if row["has_anti_heal"]:
+            st["antiHealGames"] += 1
+        if row["has_anti_heal_completed"]:
+            st["antiHealCompletedGames"] += 1
+        if row["has_anti_shield"]:
+            st["antiShieldGames"] += 1
+        if row["has_anti_heal_or_shield"]:
+            st["eitherGames"] += 1
+
+        for it_name in row["anti_heal_items_zh"] + row["anti_shield_items_zh"]:
+            st["itemCounter"][it_name] += 1
+
+        if row["has_full_enemy_context"]:
+            st["fullRosterGames"] += 1
+            is_hi_heal = (
+                row["enemy_total_heal"] >= high_heal_thr
+                or row["enemy_max_heal"] >= 25000
+            )
+            is_hi_shield = (
+                row["enemy_effective_heal_and_shielding"] >= high_eff_hs_thr
+                or row["enemy_shielding_on_teammates"] >= high_ally_shield_thr
+            )
+            if is_hi_heal:
+                st["highEnemyHealGames"] += 1
+                if row["has_anti_heal"]:
+                    st["highEnemyHealAntiHealGames"] += 1
+            if is_hi_shield:
+                st["highEnemyShieldGames"] += 1
+                if row["has_anti_shield"]:
+                    st["highEnemyShieldAntiShieldGames"] += 1
+            if is_hi_heal or is_hi_shield:
+                st["highEnemyHealOrShieldGames"] += 1
+                if (is_hi_heal and row["has_anti_heal"]) or (is_hi_shield and row["has_anti_shield"]):
+                    st["highEnemyHealOrShieldCounterGames"] += 1
+
+    def _pct(num: int, den: int) -> float:
+        return round((num / den) * 100.0, 1) if den > 0 else 0.0
+
+    leaderboard: list[dict[str, Any]] = []
+    for st in by_player.values():
+        g = st["games"]
+        hh = st["highEnemyHealGames"]
+        hs = st["highEnemyShieldGames"]
+        hb = st["highEnemyHealOrShieldGames"]
+        item_cnt: Counter[str] = st["itemCounter"]
+        leaderboard.append(
+            {
+                "player": st["player"],
+                "games": g,
+                "fullRosterGames": st["fullRosterGames"],
+                "wins": st["wins"],
+                "winRatePct": _pct(st["wins"], g),
+                "antiHealGames": st["antiHealGames"],
+                "antiHealRatePct": _pct(st["antiHealGames"], g),
+                "antiHealCompletedGames": st["antiHealCompletedGames"],
+                "antiHealCompletedRatePct": _pct(st["antiHealCompletedGames"], g),
+                "antiShieldGames": st["antiShieldGames"],
+                "antiShieldRatePct": _pct(st["antiShieldGames"], g),
+                "eitherGames": st["eitherGames"],
+                "eitherRatePct": _pct(st["eitherGames"], g),
+                "highEnemyHealGames": hh,
+                "highEnemyHealAntiHealGames": st["highEnemyHealAntiHealGames"],
+                "highEnemyHealAntiHealRatePct": _pct(st["highEnemyHealAntiHealGames"], hh),
+                "highEnemyShieldGames": hs,
+                "highEnemyShieldAntiShieldGames": st["highEnemyShieldAntiShieldGames"],
+                "highEnemyShieldAntiShieldRatePct": _pct(st["highEnemyShieldAntiShieldGames"], hs),
+                "highEnemyHealOrShieldGames": hb,
+                "highEnemyHealOrShieldCounterGames": st["highEnemyHealOrShieldCounterGames"],
+                "highEnemyHealOrShieldCounterRatePct": _pct(
+                    st["highEnemyHealOrShieldCounterGames"], hb
+                ),
+                "counterItemBreakdown": dict(item_cnt.most_common(8)),
+            }
+        )
+
+    leaderboard.sort(
+        key=lambda x: (
+            x["highEnemyHealOrShieldCounterRatePct"],
+            x["eitherRatePct"],
+            x["eitherGames"],
+        ),
+        reverse=True,
+    )
+
+    summary = {
+        "queues": dict(queue_counter.most_common()),
+        "enemyHealDistribution": {
+            "sampleMatches": len(sorted_heals),
+            "p25": _percentile_int(sorted_heals, 0.25),
+            "p50": _percentile_int(sorted_heals, 0.50),
+            "p75": _percentile_int(sorted_heals, 0.75),
+            "p90": _percentile_int(sorted_heals, 0.90),
+            "max": sorted_heals[-1] if sorted_heals else 0,
+        },
+        "enemyEffectiveHealShieldDistribution": {
+            "sampleMatches": len(sorted_eff_hs),
+            "p25": _percentile_int(sorted_eff_hs, 0.25),
+            "p50": _percentile_int(sorted_eff_hs, 0.50),
+            "p75": _percentile_int(sorted_eff_hs, 0.75),
+            "p90": _percentile_int(sorted_eff_hs, 0.90),
+            "max": sorted_eff_hs[-1] if sorted_eff_hs else 0,
+        },
+        "thresholdsUsed": {
+            "highEnemyHeal": f"敌方总治疗 >= {high_heal_thr:,}（本样本 P75 与 50,000 取较大值）或敌方单英雄治疗 >= 25,000",
+            "highEnemyShield": f"敌方有效治疗护盾 >= {high_eff_hs_thr:,}（本样本 P75 与 6,000 取较大值）或敌方队友护盾 >= {high_ally_shield_thr:,}",
+        },
+        "antiHealShieldLeaderboard": leaderboard,
+    }
+    return enriched_matches, flat_member_rows, summary
+
+
 @register(
     "orianna",
     "Orianna contributors",
-    "连接自托管 Orianna Hub，提供 QQ 群英雄联盟战绩档案、十人复盘、开黑羁绊、战力雷达、7 类自定义清线图谱与 group_shell 数据桥接（Ligne Claire 风格，默认中文）",
-    "2.2.0",
+    "连接自托管 Orianna Hub，提供 QQ 群英雄联盟战绩档案、十人复盘、开黑羁绊、战力雷达、敌我上下文统计、7 类自定义清线图谱与 group_shell 数据桥接（Ligne Claire 风格，默认中文）",
+    "2.3.0",
     "https://github.com/newcovid/Orianna",
 )
 class OriannaPlugin(Star):
@@ -1156,6 +1521,68 @@ class OriannaPlugin(Star):
         await event.send(self._build_chain(text, png))
 
     # ------------------------------------------------------------------
+    # Dynamic LLM Tool Exposure (aligned with group_shell on_llm_request)
+    # Ensures newly added lol_* tools are always visible in authorized
+    # groups even when a Persona specifies a static tool allowlist, and
+    # strictly strips LOL tools outside allowed groups / admin tools for
+    # non-superusers.
+    # ------------------------------------------------------------------
+
+    @_on_llm_request(priority=8500)
+    async def expose_lol_tools(self, event: AstrMessageEvent, req: _AstrProviderRequest) -> None:
+        gid = _get_group_id(event)
+        allowed = bool(gid and self._group_allowed(event) and self.bot_token)
+        if allowed:
+            gcfg = self._read_group_cfg(gid)
+            allowed = bool(gcfg.get("enabled", True))
+
+        if not allowed:
+            if getattr(req, "func_tool", None) is not None:
+                for name in _ORIANNA_ALL_TOOL_NAMES:
+                    try:
+                        req.func_tool.remove_tool(name)
+                    except Exception:
+                        pass
+            return
+
+        tool_mgr = getattr(self.context, "get_llm_tool_manager", lambda: None)()
+        if tool_mgr is None:
+            return
+
+        if getattr(req, "func_tool", None) is None and _AstrToolSet is not None:
+            req.func_tool = _AstrToolSet()
+        toolset = getattr(req, "func_tool", None)
+        if toolset is None:
+            return
+
+        is_admin = self._is_superuser(event)
+        for name in _ORIANNA_USER_TOOL_NAMES:
+            tool = tool_mgr.get_func(name)
+            if tool is not None and getattr(tool, "active", True):
+                if toolset.get_tool(name) is None:
+                    toolset.add_tool(tool)
+
+        for name in _ORIANNA_ADMIN_TOOL_NAMES:
+            if is_admin:
+                tool = tool_mgr.get_func(name)
+                if tool is not None and getattr(tool, "active", True):
+                    if toolset.get_tool(name) is None:
+                        toolset.add_tool(tool)
+            else:
+                try:
+                    toolset.remove_tool(name)
+                except Exception:
+                    pass
+
+        req.system_prompt = (req.system_prompt or "") + (
+            "\n[Orianna LOL 战绩工具路由] "
+            "查自定义字段/装备ID(含重伤/破盾与敌方治疗护盾 enemy_* / has_anti_heal / has_anti_shield)先调 lol_metrics_schema，严禁盲猜字段试探 lol_craft_plugin；"
+            "跨对局十人敌我上下文统计（如近100场海克斯大乱斗对面高治疗/高护盾出重伤破盾排行）优先调 lol_match_context_dataset（静默不刷图卡，自动汇总榜单并写入 group_shell /workspace 供 Python 深挖）；"
+            "纯个人/聚合自定义查询用 lol_query_dataset（支持 enemy_*/ally_*/has_anti_heal/has_anti_shield/filters.conditions/CASE WHEN）；"
+            "仅当需正式发图卡时再调 lol_craft_plugin(attach_card=True)，静默试跑务必传 dry_run=True 或 attach_card=False。"
+        )
+
+    # ------------------------------------------------------------------
     # LLM Tools for @小乐 natural-language invocation (zh-CN localized)
     # ------------------------------------------------------------------
 
@@ -1166,13 +1593,15 @@ class OriannaPlugin(Star):
         target: str = "",
         queue_id: int = 0,
         count: int = 10,
+        attach_card: bool = True,
     ) -> str:
-        """查询本群已授权成员的英雄联盟近期战绩，并自动附带 Ligne Claire 清线风高清中文战绩图卡。
+        """查询本群已授权成员的英雄联盟近期战绩，并可选附带 Ligne Claire 清线风高清中文战绩图卡。
 
         Args:
             target(string): 目标玩家，留空表示提问者本人，也可填 QQ OpenID、群昵称或已绑定的 Riot 游戏名。
             queue_id(number): 可选游戏模式筛选（420单双排/440灵活/450大乱斗/1700斗魂/2400海克斯乱斗），0表示全部。
             count(number): 查询最近场次数量（默认 10，最多 20）。
+            attach_card(boolean): 是否附带发送战绩图卡（默认 true；仅做静默数据检索时请传 false 避免刷屏）。
         """
         gid, gcfg, err = self._check_event_enabled(event)
         if err or not gid:
@@ -1185,7 +1614,11 @@ class OriannaPlugin(Star):
                 ensure_ascii=False,
             )
 
-        params: dict[str, Any] = {"count": max(1, min(20, int(count or 10))), "createShare": "true"}
+        want_card = bool(attach_card)
+        params: dict[str, Any] = {
+            "count": max(1, min(20, int(count or 10))),
+            "createShare": "true" if want_card else "false",
+        }
         if puuid:
             params["puuid"] = puuid
         elif qq_openid:
@@ -1202,8 +1635,10 @@ class OriannaPlugin(Star):
             return json.dumps(data, ensure_ascii=False)
 
         self._enrich_player_nickname(gid, data.get("player"), event=event)
-        card_html = render_recent_matches_html(data, theme=gcfg["card_theme"])
-        attached = await self._queue_card_for_event(event, card_html, width=780)
+        attached = False
+        if want_card:
+            card_html = render_recent_matches_html(data, theme=gcfg["card_theme"])
+            attached = await self._queue_card_for_event(event, card_html, width=780)
 
         max_items = max(1, min(20, int(count or 10)))
         compact_matches = [_localize_match_summary_item(m) for m in (data.get("matches") or [])[:max_items]]
@@ -1214,7 +1649,11 @@ class OriannaPlugin(Star):
         return json.dumps(
             {
                 "cardAttached": attached,
-                "hint": "战绩清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排或内联图片，否则 QQ 无法渲染 Markdown），使用简体中文做 2-3 句风趣锐评并附上链接。",
+                "hint": (
+                    "战绩清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排或内联图片，否则 QQ 无法渲染 Markdown），使用简体中文做 2-3 句风趣锐评并附上链接。"
+                    if attached
+                    else "已静默返回战绩数据（未附带图卡），可继续分析或按需回复。"
+                ),
                 "player": data.get("player", {}).get("gameName"),
                 "tagLine": data.get("player", {}).get("tagLine"),
                 "summary": summary,
@@ -1231,13 +1670,15 @@ class OriannaPlugin(Star):
         platform_id: str = "",
         game_id: int = 0,
         target: str = "",
+        attach_card: bool = True,
     ) -> str:
-        """获取一场英雄联盟对局的十人完整战报（含十人出装、召唤师技能、天赋符文/海克斯强化、双方禁用与地图资源统计）与时间线总览，自动附带 Ligne Claire 十人中文复盘图卡和分享链接。
+        """获取一场英雄联盟对局的十人完整战报（含十人出装、召唤师技能、天赋符文/海克斯强化、双方禁用与地图资源统计）与时间线总览，可选附带 Ligne Claire 十人中文复盘图卡和分享链接。
 
         Args:
             platform_id(string): 大区平台 ID（如 TENCENT_TJ101）；若留空则自动取 target 最近一局。
             game_id(number): 对局 ID；若为 0 则自动取 target 最近一局。
             target(string): 当未指定 game_id 时，用于定位哪位群友的最近一局（留空代表提问者本人）。
+            attach_card(boolean): 是否附带发送十人复盘图卡（默认 true；仅做静默数据核查时请传 false 避免刷屏；多场批量统计请直接用 lol_match_context_dataset）。
         """
         gid, gcfg, err = self._check_event_enabled(event)
         if err or not gid:
@@ -1290,12 +1731,18 @@ class OriannaPlugin(Star):
         except Exception as exc:
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
 
-        card_html = render_match_review_html(data, theme=gcfg["card_theme"])
-        attached = await self._queue_card_for_event(event, card_html, width=840)
+        attached = False
+        if bool(attach_card):
+            card_html = render_match_review_html(data, theme=gcfg["card_theme"])
+            attached = await self._queue_card_for_event(event, card_html, width=840)
 
         localized = _localize_match_review_for_llm(data)
         localized["cardAttached"] = attached
-        if localized.get("hasTimeline"):
+        if not attached:
+            localized["hint"] = (
+                "已静默返回十人完整战报（未附带图卡）。未授权路人勿猜测真实身份。"
+            )
+        elif localized.get("hasTimeline"):
             localized["hint"] = (
                 "十人复盘清线风中文图卡将作为独立图片消息发送，已包含紧凑时间线总览（含一血、经济拐点与资源团索引）。请仅输出纯文本/Markdown（严禁图文混排或内联图片）。"
                 "如需进一步追问对线期(5/10/14分)、某场资源团细节、个人出装/视野/阵亡诊断，"
@@ -1632,12 +2079,14 @@ class OriannaPlugin(Star):
         event: AstrMessageEvent,
         target: str = "",
         limit_games: int = 100,
+        attach_card: bool = True,
     ) -> str:
-        """查询某位群友与本群其他已授权群友的开黑同队胜率与 KDA 羁绊榜，自动附带 Ligne Claire 中文羁绊图卡。
+        """查询某位群友与本群其他已授权群友的开黑同队胜率与 KDA 羁绊榜，可选附带 Ligne Claire 中文羁绊图卡。
 
         Args:
             target(string): 目标群友，留空表示提问者本人。
             limit_games(number): 统计最近多少场对局（默认 100）。
+            attach_card(boolean): 是否附带发送羁绊图卡（默认 true；静默查询时传 false）。
         """
         gid, gcfg, err = self._check_event_enabled(event)
         if err or not gid:
@@ -1661,10 +2110,16 @@ class OriannaPlugin(Star):
         if data.get("status") != "available":
             return json.dumps(data, ensure_ascii=False)
 
-        card_html = render_synergy_html(data, theme=gcfg["card_theme"])
-        attached = await self._queue_card_for_event(event, card_html, width=780)
+        attached = False
+        if bool(attach_card):
+            card_html = render_synergy_html(data, theme=gcfg["card_theme"])
+            attached = await self._queue_card_for_event(event, card_html, width=780)
         data["cardAttached"] = attached
-        data["hint"] = "开黑羁绊清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排），使用简体中文做简短点评。"
+        data["hint"] = (
+            "开黑羁绊清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排），使用简体中文做简短点评。"
+            if attached
+            else "已静默返回开黑羁绊数据（未附带图卡）。"
+        )
         return json.dumps(data, ensure_ascii=False)
 
     @filter.llm_tool(name="lol_compare_players")
@@ -1674,13 +2129,15 @@ class OriannaPlugin(Star):
         targets: str = "all",
         queue_id: int = 0,
         limit: int = 20,
+        attach_card: bool = True,
     ) -> str:
-        """横向多维对比多位本群已授权群友的英雄联盟数据（胜率/KDA/分均伤/分均经济/视野/参团），自动附带 Ligne Claire 雷达对比图卡和交互链接。
+        """横向多维对比多位本群已授权群友的英雄联盟数据（胜率/KDA/分均伤/分均经济/视野/参团），可选附带 Ligne Claire 雷达对比图卡和交互链接。
 
         Args:
             targets(string): 逗号分隔的群友名字或 QQ OpenID；填 'all' 对比本群所有已授权成员。
             queue_id(number): 可选模式筛选（0为全部）。
             limit(number): 每位玩家采样最近场次（默认 20）。
+            attach_card(boolean): 是否附带发送对比图卡（默认 true；静默查询时传 false）。
         """
         gid, gcfg, err = self._check_event_enabled(event)
         if err or not gid:
@@ -1716,12 +2173,16 @@ class OriannaPlugin(Star):
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
 
         attached = False
-        if data.get("status") == "available" and data.get("datasets"):
+        if bool(attach_card) and data.get("status") == "available" and data.get("datasets"):
             card_html = render_compare_html(data, theme=gcfg["card_theme"])
             attached = await self._queue_card_for_event(event, card_html, width=820)
 
         data["cardAttached"] = attached
-        data["hint"] = "多维战力对比清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排），用简体中文做简明对比点评并附上交互链接。"
+        data["hint"] = (
+            "多维战力对比清线风中文图卡将作为独立图片消息发送。请仅输出纯文本/Markdown（严禁图文混排），用简体中文做简明对比点评并附上交互链接。"
+            if attached
+            else "已静默返回多人战力对比数据（未附带图卡）。"
+        )
         return json.dumps(data, ensure_ascii=False)
 
     async def _resolve_multi_targets(
@@ -1839,11 +2300,11 @@ class OriannaPlugin(Star):
         keyword: str = "",
         entity: str = "",
     ) -> str:
-        """查询 Orianna 全部 215 个英雄联盟战绩指标字段、中文名称、3 大数据实体（match_games/match_items/match_augments）、AST 自定义公式语法与标准图表插件 JSON 示例。制作任何自定义图表或拉取分析数据前，先用本工具查准字段名，切勿盲猜。
+        """查询 Orianna 全部 215 个战绩指标、派生的重伤/破盾与敌我阵营治疗护盾上下文（enemy_*/ally_*/has_anti_heal/has_anti_shield）、3 大实体（match_games/match_items/match_augments）、装备中文名/ID/功能标签、AST 条件公式语法与插件 JSON 示例。制作图表或拉取数据前先查本工具，切勿盲猜字段名。
 
         Args:
-            keyword(string): 可选中文或英文关键词搜索（如 '眼'、'视野'、'伤害'、'E技能'、'护盾'、'控制'、'spell3'、'calc_'）；留空返回高频核心字段与总览，填 '*' 返回全部字段。
-            entity(string): 可选实体过滤：'match_games'（对局与215项指标）、'match_items'（出装明细）、'match_augments'（斗魂/海克斯强化符文）。
+            keyword(string): 可选中文或英文关键词搜索（如 '重伤'、'破盾'、'对手'、'治疗'、'护盾'、'装备'、'眼'、'视野'、'伤害'、'E技能'、'巨蛇'、'凡性'、'enemy'）；留空返回核心字段与总览，填 '*' 返回全部 215 项。
+            entity(string): 可选实体过滤：'match_games'（对局、215指标、重伤破盾及敌我阵营统计）、'match_items'（出装明细含 game_id/slot/敌方上下文）、'match_augments'（强化符文含 game_id/slot/敌方上下文）。
         """
         gid, _, err = self._check_event_enabled(event)
         if err or not gid:
@@ -1866,9 +2327,14 @@ class OriannaPlugin(Star):
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
 
         if isinstance(data, dict):
+            if kw and kw not in {"*", "all", "全部"}:
+                item_hits = search_items_zh(kw, limit=25)
+                if item_hits:
+                    data["itemCatalogMatches"] = item_hits
             data["usageHint"] = (
-                "画 7 类标准图谱（line/bar/radar/pie/scatter/stat-card/list）请调用 lol_craft_plugin（自动渲染清线风 PNG + 分享链接）；"
-                "画热力图/箱线图/回归拟合等高级 Python 统计图请调用 lol_query_dataset 配合 group_shell。"
+                "画 7 类标准图谱（line/bar/radar/pie/scatter/stat-card/list）请调 lol_craft_plugin（支持 dry_run=True / attach_card=False 静默验证）；"
+                "单表/敌我聚合明细拉取请调 lol_query_dataset（最高 2000 行/人，支持 enemy_*/has_anti_heal/has_anti_shield/filters.conditions/CASE WHEN）；"
+                "跨对局十人完整阵容与对手治疗/护盾分布深度统计（如近100场海克斯大乱斗重伤破盾排行）请优先调 lol_match_context_dataset。"
             )
         return json.dumps(data, ensure_ascii=False)
 
@@ -1881,15 +2347,19 @@ class OriannaPlugin(Star):
         queue_id: int = 0,
         position: str = "",
         champion_id: int = 0,
+        attach_card: bool = True,
+        dry_run: bool = False,
     ) -> str:
-        """闭环编译、安全校验并干跑一个 Orianna 7 类自定义图表插件配置（line/bar/radar/pie/scatter/stat-card/list），支持单人、指定多位群友或全群对比。校验通过且有数据时，会自动渲染并附带高清 Ligne Claire 清线风 PNG 图卡到回复，同时返回网页交互 ECharts 分享链接；若校验失败会返回精确 errors 供自动修正重试。
+        """闭环编译、安全校验并干跑一个 Orianna 7 类自定义图表插件配置（line/bar/radar/pie/scatter/stat-card/list），支持单人、指定多位群友或全群对比，原生支持 enemy_* 敌方治疗/护盾上下文、has_anti_heal/has_anti_shield、filters.conditions 与 CASE WHEN。校验通过且有数据时，可选渲染并附带高清 Ligne Claire 清线风 PNG 图卡到回复并返回网页交互分享链接。
 
         Args:
-            plugin_json(string): 符合 Orianna PluginConfig 规范的完整 JSON 字符串（包含 manifest, layout, dataQuery, visualization）。建议先调用 lol_metrics_schema 查准字段名。
+            plugin_json(string): 符合 Orianna PluginConfig 规范的完整 JSON 字符串（包含 manifest, layout, dataQuery, visualization）。务必先用 lol_metrics_schema 查准字段名。
             targets(string): 目标群友：留空默认提问者本人；填 'all'/'全部' 统计本群所有已授权成员（最多12人）；或用逗号分隔多位群友名字/OpenID。
-            queue_id(number): 可选全局模式筛选（420单双排/440灵活/450大乱斗/1700斗魂/2400海克斯乱斗），0 表示不限。
+            queue_id(number): 可选全局模式筛选（420单双排/440灵活/450大乱斗/1700斗魂/2400海克斯大乱斗），0 表示不限。
             position(string): 可选全局分路筛选（TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY 或 上单/打野/中单/下路/辅助），留空表示不限。
             champion_id(number): 可选全局英雄数字 ID 筛选（如 157 亚索），0 表示不限。
+            attach_card(boolean): 校验通过时是否向群里附带发送清线风 PNG 图卡（默认 true；仅验证或拿数据时传 false 防止发测试图卡刷屏）。
+            dry_run(boolean): 静默试跑模式（默认 false；设为 true 时不创建分享链接、不附带图卡，仅返回编译校验与数据预览）。
         """
         gid, gcfg, err = self._check_event_enabled(event)
         if err or not gid:
@@ -1917,7 +2387,9 @@ class OriannaPlugin(Star):
         global_filters, filter_tags = _build_global_filters(
             queue_id=queue_id, position=position, champion_id=champion_id
         )
-        body: dict[str, Any] = {"config": cfg}
+        is_dry_run = bool(dry_run)
+        want_card = bool(attach_card) and not is_dry_run
+        body: dict[str, Any] = {"config": cfg, "createShare": not is_dry_run}
         if all_members:
             body["allMembers"] = True
         elif openids:
@@ -1968,7 +2440,7 @@ class OriannaPlugin(Star):
         subtitle = " ｜ ".join(sub_parts)
 
         attached = False
-        if has_rows:
+        if has_rows and want_card:
             card_html = render_custom_plugin_html(
                 cfg,
                 preview_datasets,
@@ -1987,6 +2459,7 @@ class OriannaPlugin(Star):
                 {
                     "player": ds.get("player"),
                     "rowCount": len(rows),
+                    "previewTruncated": len(rows) > 20,
                     "rows": [enrich_dataset_row(r) for r in rows[:20] if isinstance(r, dict)],
                 }
             )
@@ -1996,6 +2469,7 @@ class OriannaPlugin(Star):
             "valid": True,
             "errors": [],
             "vizType": viz_type,
+            "dryRun": is_dry_run,
             "cardAttached": attached,
             "resolvedPlayers": resolved_players,
             "skippedCount": data.get("skippedCount", 0),
@@ -2006,9 +2480,13 @@ class OriannaPlugin(Star):
                 "请用简体中文做 2-3 句简明锐评，并附上 shareUrl（用户点开可查看网页交互版 ECharts 图表或一键复制插件 JSON 导入桌面端 Orianna）。"
                 if attached
                 else (
-                    "配置校验通过，但当前筛选条件下未匹配到有效对局记录（暂无图卡可附带）。可告知群友或放宽筛选条件重试。"
-                    if not has_rows
-                    else "配置校验通过并生成交互分享链接，请用简体中文总结数据并附上 shareUrl。"
+                    "干跑校验通过（dry_run/静默模式，未发图卡）。如需正式发图卡请将 dry_run=False 且 attach_card=True 重调；如需拉取全量明细行请用 lol_query_dataset。"
+                    if (is_dry_run or not want_card)
+                    else (
+                        "配置校验通过，但当前筛选条件下未匹配到有效对局记录（暂无图卡可附带）。可告知群友或放宽筛选条件重试。"
+                        if not has_rows
+                        else "配置校验通过并生成交互分享链接，请用简体中文总结数据并附上 shareUrl。"
+                    )
                 )
             ),
         }
@@ -2025,18 +2503,18 @@ class OriannaPlugin(Star):
         queue_id: int = 0,
         position: str = "",
         champion_id: int = 0,
-        max_rows_per_player: int = 100,
+        max_rows_per_player: int = 200,
         save_for_shell: bool = True,
     ) -> str:
-        """通过安全只读 AST 编译器查询本群已授权成员的英雄联盟结构化数据集（自动补充中文英雄/模式/分路/装备/符文名），并可选直接写入 group_shell 共享工作区 /workspace/*.json，供 Python/pandas/matplotlib/seaborn 绘制热力图、分布图、回归拟合、连胜分析等任意高级统计图表。
+        """通过安全只读 AST 编译器静默查询本群已授权成员的英雄联盟结构化数据集（支持 215 项指标、enemy_*/ally_* 同局敌我治疗护盾聚合、has_anti_heal/has_anti_shield、filters.conditions、CASE WHEN、COUNT(DISTINCT ...)，并自动补充中文英雄/模式/分路/装备/符文名与反制装备标签），可选直接写入 group_shell 共享工作区 /workspace/*.json 供 Python 分析绘图。
 
         Args:
             query_json(string): 符合 Orianna PluginDataQuery 规范的 JSON 字符串（包含 entity, filters, groupBy, metrics, sortBy, outputLimit；可先用 lol_metrics_schema 查字段）。
             targets(string): 目标群友：留空默认提问者本人；填 'all'/'全部' 查询本群所有已授权成员（最多12人）；或逗号分隔多位群友名字/OpenID。
-            queue_id(number): 可选全局模式筛选（0 为不限）。
+            queue_id(number): 可选全局模式筛选（420单双排/440灵活/450大乱斗/2400海克斯大乱斗/1700斗魂；0 为不限）。
             position(string): 可选全局分路筛选（如 TOP/MIDDLE 或 上单/中单，留空不限）。
             champion_id(number): 可选全局英雄 ID 筛选（0 为不限）。
-            max_rows_per_player(number): 每位玩家最多返回行数（默认 100，范围 1~200）。
+            max_rows_per_player(number): 每位玩家最多返回行数（默认 200，范围 1~2000；查 match_items 100场展开建议设 700~1000）。
             save_for_shell(boolean): 是否自动将数据写入 group_shell 的 /workspace 供 Python 读取（默认 true）。
         """
         gid, _, err = self._check_event_enabled(event)
@@ -2066,9 +2544,9 @@ class OriannaPlugin(Star):
             queue_id=queue_id, position=position, champion_id=champion_id
         )
         try:
-            max_rows = max(1, min(200, int(float(max_rows_per_player or 100))))
+            max_rows = max(1, min(2000, int(float(max_rows_per_player or 200))))
         except (TypeError, ValueError):
-            max_rows = 100
+            max_rows = 200
 
         body: dict[str, Any] = {"query": q_obj, "maxRowsPerPlayer": max_rows}
         if all_members:
@@ -2115,7 +2593,16 @@ class OriannaPlugin(Star):
                     if k not in col_seen:
                         col_seen.add(k)
                         col_order.append(k)
-            enriched_datasets.append({"player": player, "rows": e_rows})
+            ds_item: dict[str, Any] = {
+                "player": player,
+                "rowCount": len(e_rows),
+                "rows": e_rows,
+            }
+            if "totalRowsBeforeCap" in ds:
+                ds_item["totalRowsBeforeCap"] = ds["totalRowsBeforeCap"]
+            if "truncated" in ds:
+                ds_item["truncated"] = bool(ds["truncated"])
+            enriched_datasets.append(ds_item)
 
         full_payload = {
             "meta": {
@@ -2123,6 +2610,8 @@ class OriannaPlugin(Star):
                 "filters": global_filters,
                 "filterTags": filter_tags,
                 "totalRows": len(flat_records),
+                "maxRowsPerPlayer": data.get("maxRowsPerPlayer", max_rows),
+                "anyTruncated": bool(data.get("anyTruncated", False)),
                 "columns": col_order,
                 "generatedAt": datetime.now(_SHANGHAI).isoformat(),
             },
@@ -2143,6 +2632,7 @@ class OriannaPlugin(Star):
         resp: dict[str, Any] = {
             "status": "available",
             "totalRows": len(flat_records),
+            "anyTruncated": bool(data.get("anyTruncated", False)),
             "columns": col_order,
             "resolvedPlayers": data.get("resolvedPlayers") or [],
             "skippedCount": data.get("skippedCount", 0),
@@ -2169,7 +2659,6 @@ class OriannaPlugin(Star):
             if len(serialized_ds) <= 32000:
                 resp["datasets"] = enriched_datasets
             else:
-                # Truncate inline rows gracefully to stay within LLM tool token budget
                 cap_per = max(5, min(30, 120 // max(1, len(enriched_datasets))))
                 resp["datasets"] = [
                     {
@@ -2181,6 +2670,161 @@ class OriannaPlugin(Star):
                     for ds in enriched_datasets
                 ]
             resp["hint"] = "已返回中文化结构化数据集，可直接分析总结或交由 group_shell 做进一步统计绘图。"
+
+        return json.dumps(resp, ensure_ascii=False)
+
+    @filter.llm_tool(name="lol_match_context_dataset")
+    async def lol_match_context_dataset(
+        self,
+        event: AstrMessageEvent,
+        targets: str = "all",
+        scope: str = "group_recent",
+        queue_id: int = 0,
+        queue_ids: str = "",
+        limit: int = 100,
+        include_participants: bool = True,
+        save_for_shell: bool = True,
+    ) -> str:
+        """【跨对局十人上下文静默批量统计工具】一次性拉取本群或指定群友最近 N 场对局（最多 300 场）的完整敌我阵营数据（含十人匿名化阵容、出装、治疗/护盾/有效治疗护盾/自我缓和伤害、海克斯强化、重伤/破盾标记），绝不发测试图卡。内置直接返回「敌方治疗/护盾分布与重伤/破盾排行榜汇总」，同时自动写入 group_shell `/workspace/*.json` 供 Python 自定义阈值、分英雄统计或出图。
+
+        Args:
+            targets(string): 目标群友：默认 'all'（全群所有已授权成员）；也可留空表示提问者本人，或逗号分隔多位群友名字/OpenID。
+            scope(string): 采样口径：'group_recent'（本群最近 limit 场去重对局，默认，适合「最近100场海克斯大乱斗」群车队排行）或 'per_player_recent'（每位目标成员各自最近 limit 场的并集）。
+            queue_id(number): 可选单一队列筛选（420单双排/440灵活/450极地大乱斗/2400海克斯大乱斗/1700斗魂），0 表示不限。
+            queue_ids(string): 可选逗号分隔的多队列筛选（如 '2400,2410,2450' 覆盖全部海克斯大乱斗变体），留空不限。
+            limit(number): 采样最近场次数量（默认 100，范围 1~300）。
+            include_participants(boolean): 是否在写入工作区的数据中包含每局完整十人匿名化明细（默认 true；未授权路人已脱敏为 路人（英雄名））。
+            save_for_shell(boolean): 是否自动将完整数据集写入 group_shell `/workspace/*.json` 供 Python 深度分析与自定义绘图（默认 true）。
+        """
+        gid, _, err = self._check_event_enabled(event)
+        if err or not gid:
+            return json.dumps({"error": err}, ensure_ascii=False)
+
+        openids, all_members, unmatched = await self._resolve_multi_targets(
+            event, gid, targets or "all"
+        )
+        if str(targets or "").strip() and not all_members and not openids:
+            return json.dumps(
+                {
+                    "status": "empty",
+                    "error": f"本群未找到名为「{'、'.join(unmatched)}」的已授权成员。",
+                },
+                ensure_ascii=False,
+            )
+
+        qids_list: list[int] = []
+        try:
+            q_single = int(float(queue_id or 0))
+            if q_single > 0:
+                qids_list.append(q_single)
+        except (TypeError, ValueError):
+            pass
+        for tok in re.split(r"[,，、\s]+", str(queue_ids or "").strip()):
+            if not tok:
+                continue
+            try:
+                v = int(float(tok))
+                if v > 0 and v not in qids_list:
+                    qids_list.append(v)
+            except (TypeError, ValueError):
+                continue
+
+        try:
+            lim = max(1, min(300, int(float(limit or 100))))
+        except (TypeError, ValueError):
+            lim = 100
+
+        norm_scope = (
+            "per_player_recent"
+            if str(scope or "").strip().lower() in {"per_player_recent", "per_player"}
+            else "group_recent"
+        )
+        body: dict[str, Any] = {
+            "scope": norm_scope,
+            "limit": lim,
+            "includeParticipants": bool(include_participants),
+        }
+        if all_members:
+            body["allMembers"] = True
+        elif openids:
+            body["qqOpenids"] = openids
+        if qids_list:
+            body["queueIds"] = qids_list
+
+        try:
+            data = await self._hub_request(
+                "POST",
+                f"/api/v1/bot/group/{quote(gid)}/matches-context",
+                json_body=body,
+            )
+        except Exception as exc:
+            return json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+        if data.get("status") != "available":
+            if unmatched and isinstance(data, dict):
+                data["unmatchedTargets"] = unmatched
+            return json.dumps(data, ensure_ascii=False)
+
+        raw_matches = data.get("matches") or []
+        enriched_matches, flat_member_rows, summary = _localize_and_summarize_matches_context(
+            raw_matches
+        )
+
+        full_payload = {
+            "meta": {
+                "groupId": gid,
+                "scope": data.get("scope", norm_scope),
+                "queueIds": qids_list,
+                "limit": lim,
+                "matchCount": len(enriched_matches),
+                "fullRosterMatchCount": int(data.get("fullRosterMatchCount") or 0),
+                "memberRowCount": len(flat_member_rows),
+                "generatedAt": datetime.now(_SHANGHAI).isoformat(),
+            },
+            "resolvedPlayers": data.get("resolvedPlayers") or [],
+            "skippedCount": data.get("skippedCount", 0),
+            "summary": summary,
+            "memberRows": flat_member_rows,
+            "matches": enriched_matches,
+        }
+
+        ws_path: str | None = None
+        ws_fname: str | None = None
+        shell_note: str | None = None
+        if bool(save_for_shell):
+            ws_path, ws_fname, shell_note = await self._stage_dataset_for_group_shell(
+                event, full_payload
+            )
+
+        resp: dict[str, Any] = {
+            "status": "available",
+            "scope": data.get("scope", norm_scope),
+            "matchCount": len(enriched_matches),
+            "fullRosterMatchCount": int(data.get("fullRosterMatchCount") or 0),
+            "memberRowCount": len(flat_member_rows),
+            "resolvedPlayers": data.get("resolvedPlayers") or [],
+            "skippedCount": data.get("skippedCount", 0),
+            "summary": summary,
+            "shellReady": bool(ws_path),
+        }
+        if unmatched:
+            resp["unmatchedTargets"] = unmatched
+        if ws_path:
+            resp["shellWorkspacePath"] = ws_path
+            resp["shellFileName"] = ws_fname
+            resp["hint"] = (
+                f"已静默拉取 {len(enriched_matches)} 场对局（其中 {resp['fullRosterMatchCount']} 场含完整敌我阵营数据），"
+                f"summary.antiHealShieldLeaderboard 已直接算出基于本样本 P75 阈值的重伤/破盾排行榜；"
+                f"完整十人匿名化明细与扁平行表已写入 {ws_path}（data['memberRows'] 与 data['matches']），"
+                "如需按自定义阈值、特定高回复/高护盾英雄阵容、成装 vs 散件拆分统计或绘制高阶图表，可直接在 group_shell 中用 Python 分析。"
+            )
+        else:
+            if shell_note:
+                resp["shellNote"] = shell_note
+            resp["sampleMemberRows"] = flat_member_rows[:12]
+            resp["hint"] = (
+                f"已静默拉取 {len(enriched_matches)} 场对局并直接返回 summary.antiHealShieldLeaderboard 与敌方治疗/护盾分布。"
+            )
 
         return json.dumps(resp, ensure_ascii=False)
 

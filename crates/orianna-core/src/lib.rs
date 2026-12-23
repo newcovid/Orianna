@@ -8,7 +8,11 @@ pub mod storage;
 pub mod timeline_analytics;
 
 pub use error::{CoreError, CoreResult};
-pub use metrics::describe_schema;
+pub use metrics::{
+    describe_schema, is_anti_heal_completed_item, is_anti_heal_item, is_anti_shield_item,
+    ANTI_HEAL_COMPLETED_ITEM_IDS, ANTI_HEAL_COMPONENT_ITEM_IDS, ANTI_HEAL_ITEM_IDS,
+    ANTI_SHIELD_ITEM_IDS,
+};
 pub use models::{
     classify_notable_item, parse_sgp_game_summary, parse_sgp_timeline, DbStats, IngestStats,
     MatchBundle, MatchFullDetail, MatchListFilter, MatchListPage, MatchRecord, ParticipantRecord,
@@ -17,11 +21,11 @@ pub use models::{
     TIMELINE_SCHEMA_VERSION,
 };
 pub use plugin_compiler::{
-    compile_plugin_sql, compile_safe_expression, validate_plugin_config, GlobalFilters,
-    PlayerDataset, PlayerQueryInput, PluginConfig, PluginDataQuery, PluginEntity, PluginFilters,
-    ValidationReport,
+    compile_plugin_sql, compile_safe_expression, validate_plugin_config, FilterCondition,
+    FilterOp, FilterScalar, FilterValue, GlobalFilters, PlayerDataset, PlayerQueryInput,
+    PluginConfig, PluginDataQuery, PluginEntity, PluginFilters, ValidationReport,
 };
-pub use storage::OriannaDb;
+pub use storage::{MatchContextScope, OriannaDb};
 pub use timeline_analytics::{
     analyze_laning_phase, analyze_match_timeline_bundle, analyze_objective_fights,
     analyze_player_pacing, analyze_timeline_overview, analyze_turning_points, format_mm_ss,
@@ -1143,5 +1147,168 @@ mod integration_tests {
         assert_eq!(sr_objs.major_teamfights.len(), 1);
         assert_eq!(sr_objs.major_teamfights[0].kills_blue, 3);
         assert_eq!(sr_objs.major_teamfights[0].kills_red, 0);
+    }
+
+    #[test]
+    fn computes_mayhem_100_game_anti_heal_and_anti_shield_leaderboard_against_high_heal_shield_enemies() {
+        let db = OriannaDb::open_in_memory().unwrap();
+        let mut bundles = Vec::with_capacity(105);
+
+        // Seed 105 Mayhem (queue 2400) full 10-player matches so LIMIT 100 picks games 6..=105.
+        // Pattern for game idx (1..=105):
+        // - High enemy heal when idx % 2 == 0 (50 out of recent 100: enemy_total_heal = 80_000, else 25_000)
+        // - High enemy shield when idx % 4 == 0 (25 out of recent 100: enemy_effective_heal_and_shielding = 15_000, else 2_000)
+        // - Player1 ("CounterKing"): builds Mortal Reminder (3033, or Arena variant 223033) in ALL high-heal games
+        //   AND Serpent's Fang (6695 or 226695) in ALL high-shield games; also puts Executioner (3123) in slot 6 (trinket)
+        //   in low-heal games to verify slot 6 is ignored!
+        // - Player2 ("NeverCounters"): never builds anti-heal or anti-shield.
+        for idx in 1..=105i64 {
+            let hi_heal = idx % 2 == 0;
+            let hi_shield = idx % 4 == 0;
+            let mut participants = Vec::with_capacity(10);
+            for p_idx in 1..=10i64 {
+                let team_id = if p_idx <= 5 { 100 } else { 200 };
+                let (item0, item1, item6) = if p_idx == 1 {
+                    let ah = if hi_heal {
+                        if idx % 10 == 0 { 223033 } else { 3033 }
+                    } else {
+                        3031
+                    };
+                    let ash = if hi_shield {
+                        if idx % 8 == 0 { 226695 } else { 6695 }
+                    } else {
+                        3006
+                    };
+                    let trinket = if !hi_heal { 3123 } else { 2052 }; // trinket slot 6 must NOT count!
+                    (ah, ash, trinket)
+                } else {
+                    (3031, 3006, 2052)
+                };
+
+                let (heal, eff_hs, ally_shield) = if team_id == 200 {
+                    (
+                        if hi_heal { 16_000 } else { 5_000 }, // 5 enemies => 80_000 vs 25_000
+                        if hi_shield { 3_000 } else { 400 },  // 5 enemies => 15_000 vs 2_000
+                        if hi_shield { 1_200 } else { 100 },  // 5 enemies => 6_000 vs 500
+                    )
+                } else {
+                    (4_000, 500, 100)
+                };
+
+                participants.push(json!({
+                    "participantId": p_idx,
+                    "teamId": team_id,
+                    "puuid": format!("mayhem-p-{}", p_idx),
+                    "riotIdGameName": if p_idx == 1 { "CounterKing" } else if p_idx == 2 { "NeverCounters" } else { "Other" },
+                    "riotIdTagline": "CN1",
+                    "championId": 100 + p_idx,
+                    "championName": if p_idx == 6 { "Soraka" } else { "Orianna" },
+                    "win": team_id == 100,
+                    "kills": 8,
+                    "deaths": 5,
+                    "assists": 15,
+                    "totalDamageDealtToChampions": 30000,
+                    "totalHeal": heal,
+                    "totalDamageShieldedOnTeammates": ally_shield,
+                    "damageSelfMitigated": 20000,
+                    "item0": item0,
+                    "item1": item1,
+                    "item6": item6,
+                    "challenges": {
+                        "effectiveHealAndShielding": eff_hs
+                    }
+                }));
+            }
+
+            let raw = json!({
+                "json": {
+                    "gameId": 500_000 + idx,
+                    "platformId": "TJ101",
+                    "gameCreation": 1790000000000i64 + idx * 60_000,
+                    "gameDuration": 900,
+                    "gameMode": "KIWI",
+                    "queueId": 2400,
+                    "teams": [],
+                    "participants": participants
+                }
+            });
+            bundles.push(parse_sgp_game_summary(&raw, "TENCENT_TJ101").unwrap());
+        }
+        db.upsert_matches(&bundles).unwrap();
+
+        // 1. Single SQL query on match_games with enemy_* + has_anti_heal + has_anti_shield + CASE WHEN
+        let query: PluginDataQuery = serde_json::from_value(json!({
+            "entity": "match_games",
+            "filters": { "limit": 100, "queueId": 2400 },
+            "metrics": [
+                { "field": "game_id", "aggregate": "count", "distinct": true, "alias": "games" },
+                { "field": "has_anti_heal", "aggregate": "sum", "alias": "ah_games" },
+                { "field": "has_anti_shield", "aggregate": "sum", "alias": "as_games" },
+                { "expression": "CASE WHEN enemy_total_heal >= 60000 THEN 1 ELSE 0 END", "aggregate": "sum", "alias": "hi_heal_games" },
+                { "expression": "CASE WHEN enemy_total_heal >= 60000 THEN has_anti_heal * 100.0 ELSE NULL END", "aggregate": "avg", "alias": "hi_heal_ah_rate" },
+                { "expression": "CASE WHEN enemy_effective_heal_and_shielding >= 10000 THEN has_anti_shield * 100.0 ELSE NULL END", "aggregate": "avg", "alias": "hi_shield_as_rate" }
+            ]
+        }))
+        .unwrap();
+
+        let players = vec![
+            PlayerQueryInput { puuid: "mayhem-p-1".into(), game_name: "CounterKing".into() },
+            PlayerQueryInput { puuid: "mayhem-p-2".into(), game_name: "NeverCounters".into() },
+        ];
+        let datasets = db.run_plugin_query(&query, &players, None).unwrap();
+        assert_eq!(datasets.len(), 2);
+
+        let p1 = &datasets[0].rows[0];
+        assert_eq!(p1["games"], 100);
+        assert_eq!(p1["hi_heal_games"], 50);
+        assert_eq!(p1["ah_games"], 50); // trinket slot 6 ignored, 223033 variant included!
+        assert_eq!(p1["as_games"], 25); // 226695 variant included!
+        assert_eq!(p1["hi_heal_ah_rate"], 100.0);
+        assert_eq!(p1["hi_shield_as_rate"], 100.0);
+
+        let p2 = &datasets[1].rows[0];
+        assert_eq!(p2["games"], 100);
+        assert_eq!(p2["hi_heal_games"], 50);
+        assert_eq!(p2["ah_games"], 0);
+        assert_eq!(p2["as_games"], 0);
+        assert_eq!(p2["hi_heal_ah_rate"], 0.0);
+        assert_eq!(p2["hi_shield_as_rate"], 0.0);
+
+        // 2. match_items query filtering slot <= 5, item_is_anti_heal_or_shield = 1, enemy_total_heal >= 60000
+        let item_q: PluginDataQuery = serde_json::from_value(json!({
+            "entity": "match_items",
+            "filters": {
+                "limit": 100,
+                "queueId": 2400,
+                "conditions": [
+                    { "field": "slot", "op": "<=", "value": 5 },
+                    { "field": "item_is_anti_heal_or_shield", "op": "=", "value": 1 },
+                    { "field": "enemy_total_heal", "op": ">=", "value": 60000 }
+                ]
+            },
+            "metrics": [
+                { "field": "game_id", "aggregate": "count", "distinct": true, "alias": "distinct_games" },
+                { "field": "item_id", "aggregate": "count", "alias": "total_counter_items" }
+            ]
+        }))
+        .unwrap();
+        let item_ds = db.run_plugin_query(&item_q, &players[0..1], None).unwrap();
+        assert_eq!(item_ds[0].rows[0]["distinct_games"], 50);
+        // 50 anti-heal + 25 anti-shield in those 50 high-heal games = 75 counter items total
+        assert_eq!(item_ds[0].rows[0]["total_counter_items"], 75);
+
+        // 3. get_matches_context returns exact 100 recent matches with all 10 participants
+        let ctx_matches = db
+            .get_matches_context(
+                &["mayhem-p-1".into(), "mayhem-p-2".into()],
+                MatchContextScope::GroupRecent,
+                &[2400],
+                100,
+            )
+            .unwrap();
+        assert_eq!(ctx_matches.len(), 100);
+        assert_eq!(ctx_matches[0].match_info.game_id, 500_105);
+        assert_eq!(ctx_matches[99].match_info.game_id, 500_006);
+        assert!(ctx_matches.iter().all(|m| m.participants.len() == 10));
     }
 }

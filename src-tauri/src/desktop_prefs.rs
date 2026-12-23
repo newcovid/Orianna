@@ -122,7 +122,7 @@ fn apply_windows_autostart(enabled: bool, silent: bool) -> Result<(), String> {
 
     let exe_path = std::env::current_exe()
         .map_err(|e| format!("无法定位当前程序路径: {}", e))?;
-    let exe_str = exe_path.to_string_lossy();
+    let exe_str = crate::elevation::normalize_windows_path_str(&exe_path.to_string_lossy());
     let cmd = if silent {
         format!("\"{}\" --autostart", exe_str)
     } else {
@@ -132,6 +132,9 @@ fn apply_windows_autostart(enabled: bool, silent: bool) -> Result<(), String> {
     run_key
         .set_value(RUN_VALUE_NAME, &cmd)
         .map_err(|e| format!("写入 Windows 开机自启注册表失败: {}", e))?;
+
+    // Clear any stale Compatibility `RUNASADMIN` entry that would block `HKCU\...\Run` at logon.
+    crate::elevation::strip_runasadmin_compat_layer();
     Ok(())
 }
 

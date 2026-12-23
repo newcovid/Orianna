@@ -920,4 +920,216 @@ mod tests {
         assert_eq!(still_v2_body["overview"]["hasRichEvents"], true);
         assert_eq!(still_v2_body["playerPacing"]["firstCoreItemMmSs"], "09:40");
     }
+
+    #[tokio::test]
+    async fn bot_mayhem_matches_context_dry_run_and_enemy_heal_shield_e2e() {
+        let state = test_state();
+        let bot_token = state
+            .hub_db
+            .create_bot_token("xiaole", &["group-M".into()])
+            .unwrap();
+        let app = build_router(state.clone());
+
+        // Bind Alice (shared), Bob (shared), Charlie (unshared)
+        for (qq, name, puuid, shared) in [
+            ("QQ_A", "Alice", "puuid-a", true),
+            ("QQ_B", "Bob", "puuid-b", true),
+            ("QQ_C", "Charlie", "puuid-c", false),
+        ] {
+            let r = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/v1/bot/bind")
+                        .header("x-bot-token", &bot_token)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            json!({
+                                "groupId": "group-M",
+                                "qqOpenid": qq,
+                                "gameName": name,
+                                "tagLine": "CN1",
+                                "puuid": puuid,
+                                "platformId": "TENCENT_TJ101",
+                                "shareToGroup": shared
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+        }
+
+        // Seed 6 Mayhem (queue 2400) matches:
+        // - 3 high-heal/high-shield enemy games (game_id 8001..=8003): Alice builds 3033 + 6695, Bob builds nothing
+        // - 3 low-heal/low-shield enemy games (game_id 8004..=8006): neither builds anti-heal/anti-shield
+        let now_ms = crate::hub_db::now_unix() * 1000;
+        let mut bundles = Vec::new();
+        for i in 1..=6i64 {
+            let hi = i <= 3;
+            let raw = json!({
+                "json": {
+                    "gameId": 8000 + i,
+                    "platformId": "TJ101",
+                    "gameCreation": now_ms - (7 - i) * 600_000,
+                    "gameDuration": 900,
+                    "gameMode": "KIWI",
+                    "queueId": 2400,
+                    "teams": [],
+                    "participants": [
+                        { "participantId": 1, "teamId": 100, "puuid": "puuid-a", "riotIdGameName": "Alice", "riotIdTagline": "CN1", "championId": 157, "championName": "Yasuo", "win": true, "kills": 10, "deaths": 4, "assists": 12, "totalDamageDealtToChampions": 32000, "totalHeal": 5000, "item0": if hi { 3033 } else { 3031 }, "item1": if hi { 6695 } else { 3006 } },
+                        { "participantId": 2, "teamId": 100, "puuid": "puuid-b", "riotIdGameName": "Bob", "riotIdTagline": "CN1", "championId": 61, "championName": "Orianna", "win": true, "kills": 5, "deaths": 6, "assists": 20, "totalDamageDealtToChampions": 25000, "totalHeal": 3000, "item0": 6655, "item1": 3020 },
+                        { "participantId": 3, "teamId": 100, "puuid": "puuid-c", "riotIdGameName": "Charlie", "riotIdTagline": "CN1", "championId": 238, "championName": "Zed", "win": true, "kills": 8, "deaths": 5, "assists": 8, "totalDamageDealtToChampions": 22000, "totalHeal": 2000, "item0": 6695 },
+                        { "participantId": 6, "teamId": 200, "puuid": "puuid-e1", "riotIdGameName": "SecretEnemySoraka", "riotIdTagline": "999", "championId": 16, "championName": "Soraka", "win": false, "kills": 2, "deaths": 8, "assists": 25, "totalHeal": if hi { 45000 } else { 8000 }, "totalHealsOnTeammates": if hi { 30000 } else { 3000 }, "totalDamageShieldedOnTeammates": if hi { 8000 } else { 500 }, "challenges": { "effectiveHealAndShielding": if hi { 22000 } else { 1000 } } },
+                        { "participantId": 7, "teamId": 200, "puuid": "puuid-e2", "riotIdGameName": "SecretEnemyMundo", "riotIdTagline": "888", "championId": 36, "championName": "DrMundo", "win": false, "kills": 6, "deaths": 7, "assists": 10, "totalHeal": if hi { 35000 } else { 6000 }, "challenges": { "effectiveHealAndShielding": 0 } }
+                    ]
+                }
+            });
+            bundles.push(orianna_core::parse_sgp_game_summary(&raw, "TENCENT_TJ101").unwrap());
+        }
+        state.matches_db.upsert_matches(&bundles).unwrap();
+
+        // 1. POST /api/v1/bot/group/group-M/matches-context
+        let ctx_resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/bot/group/group-M/matches-context")
+                    .header("x-bot-token", &bot_token)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "allMembers": true,
+                            "scope": "group_recent",
+                            "queueIds": [2400],
+                            "limit": 100,
+                            "includeParticipants": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ctx_resp.status(), StatusCode::OK);
+        let ctx = json_body(ctx_resp).await;
+        assert_eq!(ctx["status"], "available");
+        assert_eq!(ctx["matchCount"], 6);
+        assert_eq!(ctx["fullRosterMatchCount"], 6);
+        assert_eq!(ctx["resolvedPlayers"].as_array().unwrap().len(), 2); // Alice & Bob only
+
+        // Strict privacy check: never leak stranger Riot IDs or unshared member Charlie
+        let serialized = ctx.to_string();
+        assert!(!serialized.contains("SecretEnemySoraka"));
+        assert!(!serialized.contains("SecretEnemyMundo"));
+        assert!(!serialized.contains("\"Charlie\""));
+        assert!(!serialized.contains("puuid-e1"));
+        assert!(!serialized.contains("puuid-c"));
+
+        // Verify enemyTeamStats & counter item flags on a high-heal match (gameId 8003)
+        let m8003 = ctx["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["gameId"] == 8003)
+            .unwrap();
+        let alice = m8003["groupMembers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["gameName"] == "Alice")
+            .unwrap();
+        assert_eq!(alice["hasAntiHeal"], true);
+        assert_eq!(alice["hasAntiShield"], true);
+        assert_eq!(alice["enemyTeamStats"]["totalHeal"], 80000);
+        assert_eq!(alice["enemyTeamStats"]["effectiveHealAndShielding"], 22000);
+        assert_eq!(alice["enemyTeamStats"]["maxHealChampionName"], "Soraka");
+
+        // 2. craft-plugin dry-run (`createShare: false`) with enemy_total_heal + CASE WHEN
+        let craft_resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/bot/group/group-M/craft-plugin")
+                    .header("x-bot-token", &bot_token)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "allMembers": true,
+                            "createShare": false,
+                            "globalFilters": { "queueId": [2400] },
+                            "config": {
+                                "manifest": { "id": "mayhem_ah", "name": "海克斯大乱斗重伤率" },
+                                "layout": { "grid": "col-span-2", "mount": ["compare"] },
+                                "dataQuery": {
+                                    "entity": "match_games",
+                                    "filters": { "limit": 100 },
+                                    "metrics": [
+                                        { "expression": "CASE WHEN enemy_total_heal >= 60000 THEN has_anti_heal * 100.0 ELSE NULL END", "aggregate": "avg", "alias": "hi_heal_ah_rate" }
+                                    ]
+                                },
+                                "visualization": { "type": "bar", "compareMode": "aggregate", "series": [{ "field": "hi_heal_ah_rate", "name": "高治疗局重伤率%" }] }
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(craft_resp.status(), StatusCode::OK);
+        let craft_body = json_body(craft_resp).await;
+        assert_eq!(craft_body["valid"], true);
+        assert!(craft_body["shareUrl"].is_null());
+        let pds = craft_body["previewDatasets"].as_array().unwrap();
+        let alice_ds = pds.iter().find(|d| d["player"]["gameName"] == "Alice").unwrap();
+        let bob_ds = pds.iter().find(|d| d["player"]["gameName"] == "Bob").unwrap();
+        assert_eq!(alice_ds["rows"][0]["hi_heal_ah_rate"], 100.0);
+        assert_eq!(bob_ds["rows"][0]["hi_heal_ah_rate"], 0.0);
+
+        // 3. query endpoint supports maxRowsPerPlayer > 200 and reports truncation metadata
+        let q_resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/bot/group/group-M/query")
+                    .header("x-bot-token", &bot_token)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "allMembers": true,
+                            "maxRowsPerPlayer": 2,
+                            "query": {
+                                "entity": "match_games",
+                                "filters": { "limit": 100, "queueId": 2400 },
+                                "metrics": [
+                                    { "field": "game_id", "alias": "game_id" },
+                                    { "field": "enemy_total_heal", "alias": "enemy_heal" }
+                                ]
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(q_resp.status(), StatusCode::OK);
+        let q_body = json_body(q_resp).await;
+        assert_eq!(q_body["anyTruncated"], true);
+        assert_eq!(q_body["datasets"][0]["totalRowsBeforeCap"], 6);
+        assert_eq!(q_body["datasets"][0]["truncated"], true);
+
+        // 4. Cross-group token scope rejected with 403
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/bot/group/group-OTHER/matches-context")
+                    .header("x-bot-token", &bot_token)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"allMembers": true}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    }
 }
